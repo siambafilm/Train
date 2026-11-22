@@ -1,46 +1,117 @@
+using System;
 using UnityEngine;
 
 public class DoorAnimator : MonoBehaviour
 {
-    [Header("Ссылки на 3D-модели створок")]
-    [SerializeField] private Transform leftDoorMesh;
-    [SerializeField] private Transform rightDoorMesh;
+    [Serializable]
+    public class DoorLeaf
+    {
+        [Tooltip("РЎС‚РІРѕСЂРєР° РґРІРµСЂРё (Transform)")]
+        public Transform leaf;
 
-    [Header("Настройки анимации")]
-    [SerializeField] private float openDistance = 1.2f; // На сколько метров отъезжает дверь по оси X
-    [SerializeField] private float animationSpeed = 3f;  // Скорость открытия
+        [Tooltip("РЎРјРµС‰РµРЅРёРµ СЃС‚РІРѕСЂРєРё РІ С„Р°Р·Рµ 1 вЂ” РѕР±С‰РёР№ СЃРґРІРёРі РІ Р±РѕРє. " +
+                 "РЈ РІСЃРµС… СЃС‚РІРѕСЂРѕРє СЃС‚РѕСЂРѕРЅС‹ РѕР±С‹С‡РЅРѕ РѕРґРёРЅР°РєРѕРІС‹Р№ (РґРІРёРіР°СЋС‚СЃСЏ РІРјРµСЃС‚Рµ).")]
+        public Vector3 phase1Offset;
 
-    private Vector3 leftDoorClosedPos;
-    private Vector3 rightDoorClosedPos;
+        [Tooltip("РЎРјРµС‰РµРЅРёРµ СЃС‚РІРѕСЂРєРё РІ С„Р°Р·Рµ 2 вЂ” РґРѕРїРѕР»РЅРёС‚РµР»СЊРЅС‹Р№ СЂР°Р·СЉРµР·Рґ РІ СЃС‚РѕСЂРѕРЅС‹. " +
+                 "РЈ Р»РµРІРѕР№ Рё РїСЂР°РІРѕР№ СЃС‚РІРѕСЂРѕРє РѕР±С‹С‡РЅРѕ РїСЂРѕС‚РёРІРѕРїРѕР»РѕР¶РЅС‹Рµ РЅР°РїСЂР°РІР»РµРЅРёСЏ.")]
+        public Vector3 phase2Offset;
+    }
 
-    private Vector3 leftDoorOpenPos;
-    private Vector3 rightDoorOpenPos;
+    [Serializable]
+    public class DoorSide
+    {
+        [Tooltip("Р’СЃРµ СЃС‚РІРѕСЂРєРё СЌС‚РѕР№ СЃС‚РѕСЂРѕРЅС‹ (РѕР±С‹С‡РЅРѕ 2 РґР»СЏ РґРІСѓСЃС‚РІРѕСЂС‡Р°С‚РѕР№ РґРІРµСЂРё)")]
+        public DoorLeaf[] leaves = new DoorLeaf[0];
+
+        [Tooltip("Р”РѕР»СЏ РїСЂРѕРіСЂРµСЃСЃР°, РѕС‚РІРѕРґРёРјР°СЏ РЅР° С„Р°Р·Сѓ 1. РќР°РїСЂРёРјРµСЂ 0.5 вЂ” РїРѕР»РѕРІРёРЅР° РІСЂРµРјРµРЅРё РЅР° СЃРґРІРёРі РІ Р±РѕРє, РїРѕР»РѕРІРёРЅР° РЅР° СЂР°Р·СЉРµР·Рґ.")]
+        [Range(0.05f, 0.95f)]
+        public float phase1Split = 0.5f;
+    }
+
+    [Header("Р›РµРІР°СЏ СЃС‚РѕСЂРѕРЅР°")]
+    [SerializeField] private DoorSide leftSide = new DoorSide();
+
+    [Header("РџСЂР°РІР°СЏ СЃС‚РѕСЂРѕРЅР°")]
+    [SerializeField] private DoorSide rightSide = new DoorSide();
+
+    [Header("РќР°СЃС‚СЂРѕР№РєРё Р°РЅРёРјР°С†РёРё")]
+    [Tooltip("РЎРєРѕСЂРѕСЃС‚СЊ Р°РЅРёРјР°С†РёРё РІ 'РїСЂРѕРіСЂРµСЃСЃРµ Р·Р° СЃРµРєСѓРЅРґСѓ'. 1 = РїРѕР»РЅРѕСЃС‚СЊСЋ РѕС‚РєСЂС‹С‚СЊ Р·Р° 1 СЃРµРєСѓРЅРґСѓ.")]
+    [SerializeField] private float animationSpeed = 3f;
+
+    // РўРµРєСѓС‰РёР№ РїСЂРѕРіСЂРµСЃСЃ 0..1 РїРѕ РєР°Р¶РґРѕР№ СЃС‚РѕСЂРѕРЅРµ
+    private float leftProgress;
+    private float rightProgress;
+
+    // Р—Р°РєСЌС€РёСЂРѕРІР°РЅРЅС‹Рµ Р·Р°РєСЂС‹С‚С‹Рµ РїРѕР·РёС†РёРё СЃС‚РІРѕСЂРѕРє
+    private Vector3[] leftClosedPositions;
+    private Vector3[] rightClosedPositions;
 
     void Start()
     {
-        if (leftDoorMesh == null || rightDoorMesh == null)
-        {
-            Debug.LogError("Забудьте! Вы не привязали створки дверей в скрипт DoorAnimator!");
-            return;
-        }
-
-        // Запоминаем начальные (закрытые) позиции створок
-        leftDoorClosedPos = leftDoorMesh.localPosition;
-        rightDoorClosedPos = rightDoorMesh.localPosition;
-
-        // Рассчитываем открытые позиции (смещаем по локальной оси X влево и вправо)
-        leftDoorOpenPos = leftDoorClosedPos - new Vector3(openDistance, 0, 0);
-        rightDoorOpenPos = rightDoorClosedPos + new Vector3(openDistance, 0, 0);
+        leftClosedPositions  = CacheClosedPositions(leftSide,  "Р›РµРІР°СЏ СЃС‚РѕСЂРѕРЅР°");
+        rightClosedPositions = CacheClosedPositions(rightSide, "РџСЂР°РІР°СЏ СЃС‚РѕСЂРѕРЅР°");
     }
 
     void Update()
     {
-        // Плавно двигаем левую створку в зависимости от статической переменной из TrainButton
-        Vector3 targetLeftPos = TrainButton.LeftDoorsOpen ? leftDoorOpenPos : leftDoorClosedPos;
-        leftDoorMesh.localPosition = Vector3.Lerp(leftDoorMesh.localPosition, targetLeftPos, Time.deltaTime * animationSpeed);
+        // Р›РµРІР°СЏ СЃС‚РѕСЂРѕРЅР°
+        leftProgress = AdvanceProgress(leftProgress, TrainButton.LeftDoorsOpen);
+        ApplyProgress(leftSide, leftClosedPositions, leftProgress);
 
-        // Плавно двигаем правую створку
-        Vector3 targetRightPos = TrainButton.RightDoorsOpen ? rightDoorOpenPos : rightDoorClosedPos;
-        rightDoorMesh.localPosition = Vector3.Lerp(rightDoorMesh.localPosition, targetRightPos, Time.deltaTime * animationSpeed);
+        // РџСЂР°РІР°СЏ СЃС‚РѕСЂРѕРЅР°
+        rightProgress = AdvanceProgress(rightProgress, TrainButton.RightDoorsOpen);
+        ApplyProgress(rightSide, rightClosedPositions, rightProgress);
+    }
+
+    private float AdvanceProgress(float progress, bool targetOpen)
+    {
+        float target = targetOpen ? 1f : 0f;
+        return Mathf.MoveTowards(progress, target, Time.deltaTime * animationSpeed);
+    }
+
+    private Vector3[] CacheClosedPositions(DoorSide side, string sideName)
+    {
+        if (side == null || side.leaves == null || side.leaves.Length == 0)
+        {
+            Debug.LogError($"DoorAnimator: {sideName} вЂ” РЅРµ Р·Р°РґР°РЅС‹ СЃС‚РІРѕСЂРєРё.");
+            return Array.Empty<Vector3>();
+        }
+
+        var result = new Vector3[side.leaves.Length];
+        for (int i = 0; i < side.leaves.Length; i++)
+        {
+            var data = side.leaves[i];
+            if (data == null || data.leaf == null)
+            {
+                Debug.LogError($"DoorAnimator: {sideName}, СЃС‚РІРѕСЂРєР° {i} вЂ” Transform РЅРµ РЅР°Р·РЅР°С‡РµРЅ.");
+                continue;
+            }
+            result[i] = data.leaf.localPosition;
+        }
+        return result;
+    }
+
+    private void ApplyProgress(DoorSide side, Vector3[] closedPositions, float progress)
+    {
+        if (side == null || side.leaves == null || closedPositions == null) return;
+        if (closedPositions.Length != side.leaves.Length) return;
+
+        float split = Mathf.Clamp(side.phase1Split, 0.01f, 0.99f);
+
+        // Р Р°Р·Р±РёРІР°РµРј РїСЂРѕРіСЂРµСЃСЃ РЅР° РґРІРµ С„Р°Р·С‹ Рё СЃРіР»Р°Р¶РёРІР°РµРј РєР°Р¶РґСѓСЋ
+        float phase1T = Mathf.Clamp01(progress / split);
+        float phase2T = Mathf.Clamp01((progress - split) / (1f - split));
+        phase1T = Mathf.SmoothStep(0f, 1f, phase1T);
+        phase2T = Mathf.SmoothStep(0f, 1f, phase2T);
+
+        for (int i = 0; i < side.leaves.Length; i++)
+        {
+            var data = side.leaves[i];
+            if (data == null || data.leaf == null) continue;
+
+            Vector3 offset = data.phase1Offset * phase1T + data.phase2Offset * phase2T;
+            data.leaf.localPosition = closedPositions[i] + offset;
+        }
     }
 }
