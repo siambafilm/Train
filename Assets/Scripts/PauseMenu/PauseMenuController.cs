@@ -15,31 +15,24 @@ namespace PauseMenu
         [SerializeField] private Camera menuCamera;
 
         [Header("Gameplay camera (авто-поиск)")]
-        [Tooltip("Отключать игровую камеру на время паузы (экономия GPU). " +
-                 "Камера берётся из Camera.allCameras в момент нажатия Esc — назначать ничего не нужно.")]
         [SerializeField] private bool disableGameplayCameraWhilePaused = false;
 
         [Header("Input")]
         [SerializeField] private KeyCode toggleKey = KeyCode.Escape;
 
         [Header("Exit")]
-        [Tooltip("Страховка: если exit-анимация почему-то не уложилась, принудительно закрываем.")]
+        [Tooltip("Страховка для FallDownAll. Уезд поезда ограничен своим driveAwayTimeout в PauseTrainMover.")]
         [SerializeField] private float exitSafetyTimeout = 3f;
 
         [Header("Snapshot Background")]
-        [Tooltip("Если включено — фоном паузы становится последний кадр активной игровой камеры (с затемнением).")]
         [SerializeField] private bool useSnapshotBackground = true;
-        [Tooltip("На каком расстоянии от камеры паузы ставится полноэкранный квад со снимком.")]
         [SerializeField] private float snapshotQuadDistance = 1f;
-        [Tooltip("Тинт снимка. RGB — затемнение (0.35 = тёмный), A — прозрачность (оставь 1).")]
         [SerializeField] private Color snapshotTint = new Color(0.35f, 0.35f, 0.35f, 1f);
 
         [Header("HUD")]
-        [Tooltip("Скрывать TrainHUD (точку и меню) на время паузы и восстанавливать после.")]
         [SerializeField] private bool hideHudDuringPause = true;
 
         [Header("Cursor")]
-        [Tooltip("Показывать и разлочивать курсор во время паузы, восстанавливать после.")]
         [SerializeField] private bool manageCursorDuringPause = true;
 
         public bool IsPaused { get; private set; }
@@ -54,13 +47,11 @@ namespace PauseMenu
 
         private Camera _pausedGameplayCamera;
 
-        // Сохранённое состояние TrainHUD
         private bool _hudStateSaved;
         private bool _savedDotVisible;
         private bool _savedMenuVisible;
         private bool _savedHotkeyActive;
 
-        // Сохранённое состояние курсора
         private CursorLockMode _savedCursorLockMode;
         private bool _savedCursorVisible;
 
@@ -96,20 +87,15 @@ namespace PauseMenu
         public void OpenMenu()
         {
             if (IsPaused || _isClosing) return;
-            
-            // НОВОЕ: не открываем паузу поверх большой карты навигатора
+
             var nav = MetroNavigator.Instance;
             if (nav != null && nav.IsFullMapOpen) return;
 
             IsPaused = true;
 
-            // 1. Курсор — сразу, чтобы игрок мог работать с меню.
             if (manageCursorDuringPause) ApplyPauseCursor();
-
-            // 2. Прячем HUD — до снимка/анимаций.
             HideHudForPause();
 
-            // 3. Актуальная игровая камера.
             _pausedGameplayCamera = GetActiveGameplayCamera();
 
             if (useSnapshotBackground) CaptureSnapshot(_pausedGameplayCamera);
@@ -150,19 +136,24 @@ namespace PauseMenu
 
         private IEnumerator CloseSequence()
         {
-            bool trainDone = trainMover == null;
-            bool uiDone    = uiBuilder == null;
+            // 1. Заглушки пунктов меню падают вниз.
+            bool uiDone = uiBuilder == null;
+            if (uiBuilder != null)
+                StartCoroutine(RunAndFlag(uiBuilder.FallDownAll(), () => uiDone = true));
 
-            if (trainMover != null) StartCoroutine(RunAndFlag(trainMover.FallDown(),   () => trainDone = true));
-            if (uiBuilder != null)  StartCoroutine(RunAndFlag(uiBuilder.FallDownAll(), () => uiDone    = true));
-
-            float elapsed = 0f;
-            while ((!trainDone || !uiDone) && elapsed < exitSafetyTimeout)
+            float waitElapsed = 0f;
+            while (!uiDone && waitElapsed < exitSafetyTimeout)
             {
-                elapsed += Time.unscaledDeltaTime;
+                waitElapsed += Time.unscaledDeltaTime;
                 yield return null;
             }
 
+            // 2. Поезд уезжает вперёд вдоль start → stop (за stopPoint, пока не выйдет из кадра).
+            if (trainMover != null)
+                yield return trainMover.DriveAway();
+
+            // 3. Всё скрываем одним махом (снапшот-квад деактивируется вместе с pauseMenuRoot,
+            //    никакого fade — иначе сквозь прозрачный квад просвечивает игровой UI).
             if (trainMover != null) trainMover.ResetTrain();
             if (uiBuilder != null)  uiBuilder.HideAll();
 
@@ -254,7 +245,7 @@ namespace PauseMenu
             return best;
         }
 
-        // ---------- Snapshot background ----------
+        // ---------- Snapshot background (без fade) ----------
 
         private void CaptureSnapshot(Camera sourceCamera)
         {

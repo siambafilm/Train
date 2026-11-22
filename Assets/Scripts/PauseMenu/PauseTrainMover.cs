@@ -7,7 +7,7 @@ namespace PauseMenu
     {
         [Header("Rails")]
         [SerializeField] private GameObject railsPrefab;
-        [SerializeField] private bool stretchRailsToDistance = true; // если рельса — 1-unit сегмент вдоль +Z
+        [SerializeField] private bool stretchRailsToDistance = true;
 
         [Header("Train")]
         [SerializeField] private GameObject trainPrefab;
@@ -24,16 +24,27 @@ namespace PauseMenu
         [SerializeField] private Vector3 tiltEuler = Vector3.zero;
         [SerializeField] private float safetyTimeout = 15f;
 
-        [Header("Fall Down Exit")]
+        [Header("Fall Down Exit (legacy)")]
         [SerializeField] private float fallDuration = 0.7f;
-        [Tooltip("На сколько метров вниз уронить поезд и рельсы. Должно хватить, чтобы скрылось из вида камеры.")]
         [SerializeField] private float fallDistance = 30f;
         [SerializeField] private float fallTilt = 25f;
         [SerializeField] private AnimationCurve fallCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
 
+        [Header("Drive Away Exit (train leaves forward)")]
+        [Tooltip("Дистанция, которую поезд проезжает вперёд по направлению start→stop. " +
+                 "Должно хватить, чтобы поезд гарантированно вышел из кадра.")]
+        [SerializeField] private float driveAwayDistance = 400f;
+        [SerializeField] private float driveAwaySpeed = 90f;
+        [Tooltip("Кривая прогресса (0 — старт, 1 — конец) для позиции поезда при уезде.")]
+        [SerializeField] private AnimationCurve driveAwayCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+        [SerializeField] private float driveAwayTimeout = 8f;
+        [Tooltip("Спрятать рельсы сразу при старте уезда (если поезд успевает уехать за конец рельс и это заметно).")]
+        [SerializeField] private bool hideRailsOnDriveAway = false;
+
         private GameObject _trainInstance;
         private GameObject _railsInstance;
 
+        // ---------- Fall Down (legacy, не используется новым CloseSequence) ----------
         public IEnumerator FallDown()
         {
             var targets = new System.Collections.Generic.List<Transform>(2);
@@ -72,6 +83,55 @@ namespace PauseMenu
                 yield return null;
             }
         }
+
+                // ---------- Drive Away (train leaves backward along start→stop) ----------
+        /// <summary>
+        /// Едет поездом НАЗАД вдоль направления startPoint → stopPoint (то есть от stop к start
+        /// и дальше за startPoint), пока не проедет driveAwayDistance (гарантированно уходит из кадра).
+        /// Рельсы, если не включён hideRailsOnDriveAway, остаются на месте.
+        /// </summary>
+        public IEnumerator DriveAway()
+        {
+            if (_trainInstance == null) yield break;
+
+            Vector3 dir;
+            if (startPoint != null && stopPoint != null)
+                dir = (startPoint.position - stopPoint.position).normalized; // ← назад
+            else
+                dir = -_trainInstance.transform.forward;
+
+            if (dir.sqrMagnitude < 0.0001f) dir = -_trainInstance.transform.forward;
+
+            if (hideRailsOnDriveAway && _railsInstance != null)
+                _railsInstance.SetActive(false);
+
+            Vector3 startPos = _trainInstance.transform.position;
+            float dist = Mathf.Max(1f, driveAwayDistance);
+            Vector3 endPos = startPos + dir * dist;
+            Quaternion baseRot = _trainInstance.transform.rotation;
+
+            AnimationCurve curve = (driveAwayCurve == null || driveAwayCurve.length == 0)
+                ? AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)
+                : driveAwayCurve;
+
+            float speed = Mathf.Max(0.01f, driveAwaySpeed);
+            float elapsed = 0f;
+
+            while (elapsed < driveAwayTimeout)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float traveled = speed * elapsed;
+                float p = Mathf.Clamp01(traveled / dist);
+                float e = curve.Evaluate(p);
+
+                _trainInstance.transform.position = Vector3.LerpUnclamped(startPos, endPos, e);
+                _trainInstance.transform.rotation = baseRot;
+
+                if (p >= 1f) yield break;
+                yield return null;
+            }
+        }
+
         public void ResetTrain()
         {
             if (_trainInstance != null) Destroy(_trainInstance);
