@@ -65,7 +65,7 @@ namespace PauseMenu
         [SerializeField] private float subMenuSlideDuration = 0.45f;
         [SerializeField] private float fanExitOffsetX = -1600f;
         [SerializeField] private float subMenuOffscreenOffsetX = 1600f;
-        [SerializeField] private Vector2 subMenuPanelSize = new Vector2(640f, 690f);
+        [SerializeField] private Vector2 subMenuPanelSize = new Vector2(820f, 780f);
         [SerializeField] private AnimationCurve subMenuSlideCurve;
 
         [Header("Style")]
@@ -185,7 +185,6 @@ namespace PauseMenu
             for (int i = 0; i < keys.Length; i++)
             {
                 float t = i / (float)(keys.Length - 1);
-                // Мягкий ease-out с деликатным вылетом за 1.0 и плавным возвратом
                 float inv = 1f - t;
                 float ease = 1f - inv * inv * inv;
                 float wave = Mathf.Sin(t * Mathf.PI) * (1f - t) * (overshoot - 1f) * 2.2f;
@@ -256,7 +255,6 @@ namespace PauseMenu
                     float alpha;
                     if (borderThicknessPx > 0.01f)
                     {
-                        // Рамка шириной borderThicknessPx внутри контура (dist <= 0)
                         float outerMask = Mathf.Clamp01(0.5f - distFromRoundedBox);
                         float innerEdge = -borderThicknessPx;
                         float innerMask = Mathf.Clamp01(0.5f - (innerEdge - distFromRoundedBox));
@@ -457,7 +455,6 @@ namespace PauseMenu
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = buttonSize;
 
-            // Мягкое свечение позади кнопки (как glow в главном меню)
             var glowGO = new GameObject("Glow", typeof(RectTransform), typeof(Image));
             glowGO.transform.SetParent(go.transform, false);
             var glowRT = (RectTransform)glowGO.transform;
@@ -469,7 +466,6 @@ namespace PauseMenu
             glowImg.color = new Color(itemAccent.r, itemAccent.g, itemAccent.b, 0f);
             glowImg.raycastTarget = false;
 
-            // Основная скруглённая плашка
             var bodyGO = new GameObject("Body", typeof(RectTransform), typeof(Image), typeof(Button));
             bodyGO.transform.SetParent(go.transform, false);
             var bodyRT = (RectTransform)bodyGO.transform;
@@ -483,7 +479,6 @@ namespace PauseMenu
             img.color = panelColor;
             img.raycastTarget = true;
 
-            // Тонкая скруглённая рамка
             var borderGO = new GameObject("Border", typeof(RectTransform), typeof(Image));
             borderGO.transform.SetParent(bodyGO.transform, false);
             var borderRT = (RectTransform)borderGO.transform;
@@ -496,7 +491,6 @@ namespace PauseMenu
             borderImg.color = new Color(itemAccent.r, itemAccent.g, itemAccent.b, 0.35f);
             borderImg.raycastTarget = false;
 
-            // Акцентный индикатор слева внутри капсулы
             var pillGO = new GameObject("AccentPill", typeof(RectTransform), typeof(Image));
             pillGO.transform.SetParent(bodyGO.transform, false);
             var pillRT = (RectTransform)pillGO.transform;
@@ -511,7 +505,6 @@ namespace PauseMenu
             pillImg.color = new Color(itemAccent.r, itemAccent.g, itemAccent.b, 0.85f);
             pillImg.raycastTarget = false;
 
-            // Текст кнопки
             var textGO = new GameObject("Label", typeof(RectTransform), typeof(Text));
             textGO.transform.SetParent(bodyGO.transform, false);
             var trt = (RectTransform)textGO.transform;
@@ -571,8 +564,9 @@ namespace PauseMenu
             bg.type = Image.Type.Sliced;
             bg.color = subPanelColor;
 
-            var borderGO = new GameObject("PanelBorder", typeof(RectTransform), typeof(Image));
+            var borderGO = new GameObject("PanelBorder", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             borderGO.transform.SetParent(panelGO.transform, false);
+            borderGO.GetComponent<LayoutElement>().ignoreLayout = true;
             var bRT = (RectTransform)borderGO.transform;
             bRT.anchorMin = Vector2.zero;
             bRT.anchorMax = Vector2.one;
@@ -584,8 +578,8 @@ namespace PauseMenu
             bImg.raycastTarget = false;
 
             var vlg = panelGO.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(38, 38, 30, 30);
-            vlg.spacing = 14f;
+            vlg.padding = new RectOffset(48, 48, 36, 36);
+            vlg.spacing = 18f;
             vlg.childAlignment = TextAnchor.UpperCenter;
             vlg.childControlWidth = true;
             vlg.childControlHeight = false;
@@ -624,7 +618,7 @@ namespace PauseMenu
                 OnSensitivityChanged?.Invoke(v);
             }, out _sensitivityValueText);
 
-            var schemeRow = CreateRowContainer(_settingsPanel, 54f);
+            var schemeRow = CreateRowContainer(_settingsPanel, 62f);
             _controlSchemeButton = CreateStyledButton(schemeRow, "Раскладка", panelColor, accentColor, () =>
             {
                 int count = (controlSchemeNames != null && controlSchemeNames.Length > 0)
@@ -637,14 +631,16 @@ namespace PauseMenu
             });
             _controlSchemeText = _controlSchemeButton.GetComponentInChildren<Text>();
 
-            var qualTitleRow = CreateRowContainer(_settingsPanel, 30f);
-            var qTitle = CreateLabel(qualTitleRow, "Графика", TextAnchor.MiddleLeft, Mathf.Max(18, fontSize - 4));
-            qTitle.GetComponent<RectTransform>().anchorMin = Vector2.zero;
-            qTitle.GetComponent<RectTransform>().anchorMax = Vector2.one;
+            var qualTitleRow = CreateRowContainer(_settingsPanel, 34f);
+            var qTitle = CreateLabel(qualTitleRow, "Графика", TextAnchor.MiddleLeft, Mathf.Max(20, fontSize - 2));
+            var qRT = qTitle.GetComponent<RectTransform>();
+            qRT.anchorMin = Vector2.zero;
+            qRT.anchorMax = Vector2.one;
+            qRT.offsetMin = qRT.offsetMax = Vector2.zero;
 
-            var qualRow = CreateRowContainer(_settingsPanel, 52f);
+            var qualRow = CreateRowContainer(_settingsPanel, 60f);
             var hlg = qualRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 12f;
+            hlg.spacing = 16f;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
@@ -663,7 +659,7 @@ namespace PauseMenu
                 });
             }
 
-            var backRow = CreateRowContainer(_settingsPanel, 60f);
+            var backRow = CreateRowContainer(_settingsPanel, 68f);
             CreateStyledButton(backRow, "Назад",
                 Color.Lerp(panelColor, accentColor, 0.22f), accentColor, () =>
                 {
@@ -684,7 +680,7 @@ namespace PauseMenu
             _confirmCanvasGroup = _confirmDialog.GetComponent<CanvasGroup>();
             _confirmRT.anchorMin = _confirmRT.anchorMax = new Vector2(0.5f, 0.5f);
             _confirmRT.pivot = new Vector2(0.5f, 0.5f);
-            _confirmRT.sizeDelta = new Vector2(540f, 260f);
+            _confirmRT.sizeDelta = new Vector2(560f, 270f);
 
             var img = _confirmDialog.GetComponent<Image>();
             img.sprite = _roundedPanelSprite;
@@ -749,19 +745,20 @@ namespace PauseMenu
 
         private void CreateSectionTitle(Transform parent, string title)
         {
-            var row = CreateRowContainer(parent, 48f);
-            var txt = CreateLabel(row, title, TextAnchor.MiddleCenter, fontSize + 6);
+            var row = CreateRowContainer(parent, 54f);
+            var txt = CreateLabel(row, title, TextAnchor.MiddleCenter, fontSize + 8);
             txt.fontStyle = FontStyle.Bold;
             txt.color = accentColor;
             var rt = txt.GetComponent<RectTransform>();
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
 
             var lineGO = new GameObject("TitleUnderline", typeof(RectTransform), typeof(Image));
             lineGO.transform.SetParent(row, false);
             var lRT = (RectTransform)lineGO.transform;
-            lRT.anchorMin = new Vector2(0.25f, 0f);
-            lRT.anchorMax = new Vector2(0.75f, 0f);
+            lRT.anchorMin = new Vector2(0.22f, 0f);
+            lRT.anchorMax = new Vector2(0.78f, 0f);
             lRT.sizeDelta = new Vector2(0f, 2f);
             lRT.anchoredPosition = new Vector2(0f, 2f);
             var lImg = lineGO.GetComponent<Image>();
@@ -787,27 +784,34 @@ namespace PauseMenu
 
         private Slider CreateSliderRow(Transform parent, string label, float min, float max, UnityAction<float> onChanged, out Text valueLabel)
         {
-            var row = CreateRowContainer(parent, 50f);
+            var row = CreateRowContainer(parent, 58f);
 
-            var lbl = CreateLabel(row, label, TextAnchor.MiddleLeft, Mathf.Max(18, fontSize - 3));
+            var lbl = CreateLabel(row, label, TextAnchor.MiddleLeft, Mathf.Max(20, fontSize - 2));
+            lbl.resizeTextForBestFit = true;
+            lbl.resizeTextMinSize = 14;
+            lbl.resizeTextMaxSize = Mathf.Max(20, fontSize - 2);
             var lblRT = lbl.GetComponent<RectTransform>();
             lblRT.anchorMin = new Vector2(0f, 0f);
-            lblRT.anchorMax = new Vector2(0.42f, 1f);
+            lblRT.anchorMax = new Vector2(0.44f, 1f);
             lblRT.offsetMin = lblRT.offsetMax = Vector2.zero;
 
             var sliderGO = new GameObject("Slider", typeof(RectTransform), typeof(Slider));
             sliderGO.transform.SetParent(row, false);
             var sRT = sliderGO.GetComponent<RectTransform>();
-            sRT.anchorMin = new Vector2(0.44f, 0.22f);
-            sRT.anchorMax = new Vector2(0.82f, 0.78f);
+            sRT.anchorMin = new Vector2(0.46f, 0f);
+            sRT.anchorMax = new Vector2(0.84f, 1f);
             sRT.offsetMin = sRT.offsetMax = Vector2.zero;
+
+            const float trackHeight = 12f;
+            const float handleSize = 28f;
 
             var bgGO = new GameObject("Background", typeof(RectTransform), typeof(Image));
             bgGO.transform.SetParent(sliderGO.transform, false);
             var bgRT = bgGO.GetComponent<RectTransform>();
-            bgRT.anchorMin = new Vector2(0f, 0.25f);
-            bgRT.anchorMax = new Vector2(1f, 0.75f);
-            bgRT.offsetMin = bgRT.offsetMax = Vector2.zero;
+            bgRT.anchorMin = new Vector2(0f, 0.5f);
+            bgRT.anchorMax = new Vector2(1f, 0.5f);
+            bgRT.sizeDelta = new Vector2(0f, trackHeight);
+            bgRT.anchoredPosition = Vector2.zero;
             var bgImg = bgGO.GetComponent<Image>();
             bgImg.sprite = _roundedButtonSprite;
             bgImg.type = Image.Type.Sliced;
@@ -816,9 +820,10 @@ namespace PauseMenu
             var fillArea = new GameObject("Fill Area", typeof(RectTransform));
             fillArea.transform.SetParent(sliderGO.transform, false);
             var faRT = fillArea.GetComponent<RectTransform>();
-            faRT.anchorMin = new Vector2(0f, 0.25f);
-            faRT.anchorMax = new Vector2(1f, 0.75f);
-            faRT.offsetMin = faRT.offsetMax = Vector2.zero;
+            faRT.anchorMin = new Vector2(0f, 0.5f);
+            faRT.anchorMax = new Vector2(1f, 0.5f);
+            faRT.sizeDelta = new Vector2(0f, trackHeight);
+            faRT.anchoredPosition = Vector2.zero;
 
             var fill = new GameObject("Fill", typeof(RectTransform), typeof(Image));
             fill.transform.SetParent(fillArea.transform, false);
@@ -834,22 +839,24 @@ namespace PauseMenu
             var handleArea = new GameObject("Handle Slide Area", typeof(RectTransform));
             handleArea.transform.SetParent(sliderGO.transform, false);
             var haRT = handleArea.GetComponent<RectTransform>();
-            haRT.anchorMin = new Vector2(0f, 0.05f);
-            haRT.anchorMax = new Vector2(1f, 0.95f);
-            haRT.offsetMin = haRT.offsetMax = Vector2.zero;
+            haRT.anchorMin = new Vector2(0f, 0.5f);
+            haRT.anchorMax = new Vector2(1f, 0.5f);
+            haRT.sizeDelta = new Vector2(-handleSize, handleSize);
+            haRT.anchoredPosition = Vector2.zero;
 
             var handle = new GameObject("Handle", typeof(RectTransform), typeof(Image));
             handle.transform.SetParent(handleArea.transform, false);
             var hRT = handle.GetComponent<RectTransform>();
-            hRT.sizeDelta = new Vector2(26f, 26f);
+            hRT.sizeDelta = new Vector2(handleSize, 0f);
             var handleImg = handle.GetComponent<Image>();
             handleImg.sprite = _circleSprite;
+            handleImg.preserveAspect = true;
             handleImg.color = Color.white;
 
-            var valTxt = CreateLabel(row, "0%", TextAnchor.MiddleRight, Mathf.Max(18, fontSize - 3));
+            var valTxt = CreateLabel(row, "0%", TextAnchor.MiddleRight, Mathf.Max(20, fontSize - 2));
             valTxt.color = accentColor;
             var vRT = valTxt.GetComponent<RectTransform>();
-            vRT.anchorMin = new Vector2(0.84f, 0f);
+            vRT.anchorMin = new Vector2(0.86f, 0f);
             vRT.anchorMax = new Vector2(1f, 1f);
             vRT.offsetMin = vRT.offsetMax = Vector2.zero;
             valueLabel = valTxt;
@@ -879,20 +886,25 @@ namespace PauseMenu
 
         private Toggle CreateToggleRow(Transform parent, string label, UnityAction<bool> onChanged)
         {
-            var row = CreateRowContainer(parent, 50f);
+            var row = CreateRowContainer(parent, 58f);
 
-            var lbl = CreateLabel(row, label, TextAnchor.MiddleLeft, Mathf.Max(18, fontSize - 3));
+            var lbl = CreateLabel(row, label, TextAnchor.MiddleLeft, Mathf.Max(20, fontSize - 2));
+            lbl.resizeTextForBestFit = true;
+            lbl.resizeTextMinSize = 14;
+            lbl.resizeTextMaxSize = Mathf.Max(20, fontSize - 2);
             var lblRT = lbl.GetComponent<RectTransform>();
             lblRT.anchorMin = new Vector2(0f, 0f);
-            lblRT.anchorMax = new Vector2(0.76f, 1f);
+            lblRT.anchorMax = new Vector2(0.82f, 1f);
             lblRT.offsetMin = lblRT.offsetMax = Vector2.zero;
 
             var toggleGO = new GameObject("Toggle", typeof(RectTransform), typeof(Toggle));
             toggleGO.transform.SetParent(row, false);
             var tRT = toggleGO.GetComponent<RectTransform>();
-            tRT.anchorMin = new Vector2(0.82f, 0.14f);
-            tRT.anchorMax = new Vector2(0.98f, 0.86f);
-            tRT.offsetMin = tRT.offsetMax = Vector2.zero;
+            tRT.anchorMin = new Vector2(1f, 0.5f);
+            tRT.anchorMax = new Vector2(1f, 0.5f);
+            tRT.pivot = new Vector2(1f, 0.5f);
+            tRT.sizeDelta = new Vector2(42f, 42f);
+            tRT.anchoredPosition = Vector2.zero;
 
             var boxGO = new GameObject("Background", typeof(RectTransform), typeof(Image));
             boxGO.transform.SetParent(toggleGO.transform, false);
@@ -930,6 +942,11 @@ namespace PauseMenu
                 typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
 
+            var btnRT = (RectTransform)go.transform;
+            btnRT.anchorMin = Vector2.zero;
+            btnRT.anchorMax = Vector2.one;
+            btnRT.offsetMin = btnRT.offsetMax = Vector2.zero;
+
             var img = go.GetComponent<Image>();
             img.sprite = _roundedButtonSprite;
             img.type = Image.Type.Sliced;
@@ -947,13 +964,17 @@ namespace PauseMenu
             bImg.color = new Color(ringAccent.r, ringAccent.g, ringAccent.b, 0.38f);
             bImg.raycastTarget = false;
 
-            var txt = CreateLabel(go.transform, label, TextAnchor.MiddleCenter, Mathf.Max(18, fontSize - 2));
+            int maxBtnFontSize = Mathf.Max(20, fontSize - 1);
+            var txt = CreateLabel(go.transform, label, TextAnchor.MiddleCenter, maxBtnFontSize);
             txt.fontStyle = FontStyle.Bold;
+            txt.resizeTextForBestFit = true;
+            txt.resizeTextMinSize = 14;
+            txt.resizeTextMaxSize = maxBtnFontSize;
             var tRT = txt.GetComponent<RectTransform>();
             tRT.anchorMin = Vector2.zero;
             tRT.anchorMax = Vector2.one;
-            tRT.offsetMin = new Vector2(12f, 0f);
-            tRT.offsetMax = new Vector2(-12f, 0f);
+            tRT.offsetMin = new Vector2(18f, 4f);
+            tRT.offsetMax = new Vector2(-18f, -4f);
 
             var fx = go.AddComponent<MenuButtonFx>();
             fx.targetScaleRoot = (RectTransform)go.transform;
@@ -1606,7 +1627,6 @@ namespace PauseMenu
 
                 if (targetScaleRoot != null && targetScaleRoot.localScale.x > 0.001f)
                 {
-                    // Не перебиваем анимацию раскрытия/падения, если родитель сейчас масштабируется
                     if (targetScaleRoot.parent != null && targetScaleRoot.parent.name == "FanRoot")
                     {
                         float currentMag = targetScaleRoot.localScale.x;
