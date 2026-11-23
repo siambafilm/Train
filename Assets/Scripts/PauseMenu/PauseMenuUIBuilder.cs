@@ -29,7 +29,7 @@ namespace PauseMenu
 
         [Header("Items (веер главного меню паузы)")]
         [SerializeField] private string[] itemLabels = { "Продолжить", "Настройки", "Заново", "В главное меню" };
-        [SerializeField] private Vector2 buttonSize = new Vector2(280f, 70f);
+        [SerializeField] private Vector2 buttonSize = new Vector2(296f, 72f);
 
         [Header("Main Menu Scene")]
         [SerializeField] private string mainMenuSceneName = "MainMenu";
@@ -44,6 +44,12 @@ namespace PauseMenu
         [SerializeField] private AudioSource[] sfxSources;
         [SerializeField] private string[] controlSchemeNames = { "Раскладка A (Обычная)", "Раскладка B (Инверсия)" };
 
+        [Header("UI Sound Effects (опционально)")]
+        [SerializeField] private AudioClip hoverClip;
+        [SerializeField] private AudioClip clickClip;
+        [SerializeField, Range(0f, 1f)] private float hoverClipVolume = 0.45f;
+        [SerializeField, Range(0f, 1f)] private float clickClipVolume = 0.75f;
+
         [Header("Fan Layout (в референсных пикселях)")]
         [SerializeField] private float fanRadius = 700f;
         [Range(0f, 180f)]
@@ -51,25 +57,26 @@ namespace PauseMenu
         [SerializeField] private Vector2 fanCenterOffset = new Vector2(0f, -250f);
 
         [Header("Fan Animation")]
-        [SerializeField] private float itemRevealDuration = 0.35f;
-        [SerializeField] private float delayBetweenItems = 0.08f;
-        [SerializeField] private AnimationCurve revealCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+        [SerializeField] private float itemRevealDuration = 0.42f;
+        [SerializeField] private float delayBetweenItems = 0.075f;
+        [SerializeField] private AnimationCurve revealCurve;
 
         [Header("SubMenu Slide Animation")]
         [SerializeField] private float subMenuSlideDuration = 0.45f;
         [SerializeField] private float fanExitOffsetX = -1600f;
         [SerializeField] private float subMenuOffscreenOffsetX = 1600f;
-        [SerializeField] private Vector2 subMenuPanelSize = new Vector2(620f, 680f);
-        [SerializeField] private AnimationCurve subMenuSlideCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+        [SerializeField] private Vector2 subMenuPanelSize = new Vector2(640f, 690f);
+        [SerializeField] private AnimationCurve subMenuSlideCurve;
 
         [Header("Style")]
         [SerializeField] private Font font;
         [SerializeField] private int fontSize = 26;
-        [SerializeField] private Color panelColor = new Color(0.06f, 0.07f, 0.09f, 0.92f);
-        [SerializeField] private Color subPanelColor = new Color(0.07f, 0.08f, 0.11f, 0.95f);
-        [SerializeField] private Color accentColor = new Color(0.18f, 0.52f, 0.95f, 1f);
-        [SerializeField] private Color dangerColor = new Color(0.78f, 0.22f, 0.22f, 1f);
-        [SerializeField] private Color textColor = Color.white;
+        [SerializeField] private float cornerRadius = 22f;
+        [SerializeField] private Color panelColor = new Color(0.08f, 0.10f, 0.16f, 0.92f);
+        [SerializeField] private Color subPanelColor = new Color(0.07f, 0.09f, 0.15f, 0.96f);
+        [SerializeField] private Color accentColor = new Color(0.42f, 0.72f, 1f, 1f);
+        [SerializeField] private Color dangerColor = new Color(0.84f, 0.26f, 0.32f, 1f);
+        [SerializeField] private Color textColor = new Color(0.94f, 0.96f, 1f, 1f);
 
         [Header("Canvas")]
         [SerializeField] private Vector2 referenceResolution = new Vector2(1920f, 1080f);
@@ -80,12 +87,12 @@ namespace PauseMenu
         [SerializeField] private float fanBaseAngle = -90f;
 
         [Header("Fall Down Exit")]
-        [SerializeField] private float fallDuration = 0.6f;
+        [SerializeField] private float fallDuration = 0.58f;
         [Tooltip("На сколько пикселей вниз падают пункты. Должно хватать, чтобы уйти за нижний край экрана.")]
         [SerializeField] private float fallDistance = 1500f;
         [SerializeField] private float fallTilt = 18f;
         [SerializeField] private float fallStagger = 0.04f;
-        [SerializeField] private AnimationCurve fallCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+        [SerializeField] private AnimationCurve fallCurve;
         [SerializeField] private bool fadeWhileFalling = true;
 
         private Canvas _canvas;
@@ -94,6 +101,17 @@ namespace PauseMenu
         private RectTransform _settingsPanel;
         private CanvasGroup _settingsCanvasGroup;
         private GameObject _confirmDialog;
+        private CanvasGroup _confirmCanvasGroup;
+        private RectTransform _confirmRT;
+        private Coroutine _confirmRoutine;
+
+        private Sprite _roundedButtonSprite;
+        private Sprite _roundedBorderSprite;
+        private Sprite _roundedPanelSprite;
+        private Sprite _roundedPanelBorderSprite;
+        private Sprite _circleSprite;
+        private Sprite _glowSprite;
+        private AudioSource _uiAudioSource;
 
         private readonly List<RectTransform> _items = new List<RectTransform>();
         private readonly List<Vector2> _fanTargetPositions = new List<Vector2>();
@@ -120,12 +138,219 @@ namespace PauseMenu
 
         private void Awake()
         {
+            EnsureDefaultCurves();
+            GenerateVisualAssets();
+            EnsureUIAudioSource();
             LoadSavedSettings();
             EnsureEventSystem();
             BuildUI();
             SyncSettingsUI();
             ApplyAllSettings();
             HideAll();
+        }
+
+        private void OnDestroy()
+        {
+            DestroySpriteAndTexture(_roundedButtonSprite);
+            DestroySpriteAndTexture(_roundedBorderSprite);
+            DestroySpriteAndTexture(_roundedPanelSprite);
+            DestroySpriteAndTexture(_roundedPanelBorderSprite);
+            DestroySpriteAndTexture(_circleSprite);
+            DestroySpriteAndTexture(_glowSprite);
+        }
+
+        private static void DestroySpriteAndTexture(Sprite s)
+        {
+            if (s == null) return;
+            var tex = s.texture;
+            Destroy(s);
+            if (tex != null) Destroy(tex);
+        }
+
+        private void EnsureDefaultCurves()
+        {
+            if (revealCurve == null || revealCurve.length == 0)
+                revealCurve = CreateOvershootCurve(1.12f);
+
+            if (subMenuSlideCurve == null || subMenuSlideCurve.length == 0)
+                subMenuSlideCurve = CreateSmoothCubicOutCurve();
+
+            if (fallCurve == null || fallCurve.length == 0)
+                fallCurve = CreateAccelerateCurve();
+        }
+
+        private static AnimationCurve CreateOvershootCurve(float overshoot)
+        {
+            var keys = new Keyframe[24];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                float t = i / (float)(keys.Length - 1);
+                // Мягкий ease-out с деликатным вылетом за 1.0 и плавным возвратом
+                float inv = 1f - t;
+                float ease = 1f - inv * inv * inv;
+                float wave = Mathf.Sin(t * Mathf.PI) * (1f - t) * (overshoot - 1f) * 2.2f;
+                float val = (i == keys.Length - 1) ? 1f : ease + wave;
+                keys[i] = new Keyframe(t, val);
+            }
+            return new AnimationCurve(keys);
+        }
+
+        private static AnimationCurve CreateSmoothCubicOutCurve()
+        {
+            var keys = new Keyframe[16];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                float t = i / (float)(keys.Length - 1);
+                float inv = 1f - t;
+                float val = (i == keys.Length - 1) ? 1f : 1f - inv * inv * inv;
+                keys[i] = new Keyframe(t, val);
+            }
+            return new AnimationCurve(keys);
+        }
+
+        private static AnimationCurve CreateAccelerateCurve()
+        {
+            var keys = new Keyframe[16];
+            for (int i = 0; i < keys.Length; i++)
+            {
+                float t = i / (float)(keys.Length - 1);
+                float val = (i == keys.Length - 1) ? 1f : t * t * (0.4f + 0.6f * t);
+                keys[i] = new Keyframe(t, val);
+            }
+            return new AnimationCurve(keys);
+        }
+
+        private void GenerateVisualAssets()
+        {
+            float btnRadius = Mathf.Clamp(cornerRadius, 12f, Mathf.Min(buttonSize.x, buttonSize.y) * 0.48f);
+            float panelRadius = Mathf.Clamp(cornerRadius * 1.35f, 16f, 44f);
+
+            _roundedButtonSprite = CreateRoundedRectSprite(160, btnRadius, 0f);
+            _roundedBorderSprite = CreateRoundedRectSprite(160, btnRadius, 2.5f);
+            _roundedPanelSprite = CreateRoundedRectSprite(192, panelRadius, 0f);
+            _roundedPanelBorderSprite = CreateRoundedRectSprite(192, panelRadius, 2f);
+            _circleSprite = CreateCircleSprite(128);
+            _glowSprite = CreateRadialGlowSprite(160);
+        }
+
+        private Sprite CreateRoundedRectSprite(int texSize, float radiusPx, float borderThicknessPx)
+        {
+            var tex = new Texture2D(texSize, texSize, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            float half = texSize * 0.5f;
+            float r = Mathf.Clamp(radiusPx, 2f, half - 2f);
+            float innerHalfX = half - r;
+            float innerHalfY = half - r;
+
+            var px = new Color[texSize * texSize];
+            for (int y = 0; y < texSize; y++)
+            {
+                for (int x = 0; x < texSize; x++)
+                {
+                    float dx = Mathf.Max(Mathf.Abs((x + 0.5f) - half) - innerHalfX, 0f);
+                    float dy = Mathf.Max(Mathf.Abs((y + 0.5f) - half) - innerHalfY, 0f);
+                    float distFromRoundedBox = Mathf.Sqrt(dx * dx + dy * dy) - r;
+
+                    float alpha;
+                    if (borderThicknessPx > 0.01f)
+                    {
+                        // Рамка шириной borderThicknessPx внутри контура (dist <= 0)
+                        float outerMask = Mathf.Clamp01(0.5f - distFromRoundedBox);
+                        float innerEdge = -borderThicknessPx;
+                        float innerMask = Mathf.Clamp01(0.5f - (innerEdge - distFromRoundedBox));
+                        alpha = outerMask * (1f - innerMask);
+                    }
+                    else
+                    {
+                        alpha = Mathf.Clamp01(0.5f - distFromRoundedBox);
+                    }
+
+                    px[y * texSize + x] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+
+            int border = Mathf.Clamp(Mathf.RoundToInt(r), 4, texSize / 2 - 2);
+            return Sprite.Create(tex, new Rect(0, 0, texSize, texSize), new Vector2(0.5f, 0.5f), 100f, 0,
+                SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+        }
+
+        private Sprite CreateCircleSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            float c = size * 0.5f;
+            float radius = c - 1.5f;
+            var px = new Color[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) - c;
+                    float dy = (y + 0.5f) - c;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = Mathf.Clamp01(radius - d + 0.5f);
+                    px[y * size + x] = new Color(1f, 1f, 1f, a);
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+        }
+
+        private Sprite CreateRadialGlowSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            float c = size * 0.5f;
+            var px = new Color[size * size];
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = ((x + 0.5f) - c) / c;
+                    float dy = ((y + 0.5f) - c) / c;
+                    float d = Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy));
+                    float falloff = Mathf.Pow(1f - d, 2.4f);
+                    px[y * size + x] = new Color(1f, 1f, 1f, falloff);
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
+        }
+
+        private void EnsureUIAudioSource()
+        {
+            if (hoverClip == null && clickClip == null) return;
+            _uiAudioSource = gameObject.AddComponent<AudioSource>();
+            _uiAudioSource.playOnAwake = false;
+            _uiAudioSource.loop = false;
+            _uiAudioSource.spatialBlend = 0f;
+        }
+
+        private void PlayHoverFx()
+        {
+            if (_uiAudioSource != null && hoverClip != null)
+                _uiAudioSource.PlayOneShot(hoverClip, hoverClipVolume * _sfxVol);
+        }
+
+        private void PlayClickFx()
+        {
+            if (_uiAudioSource != null && clickClip != null)
+                _uiAudioSource.PlayOneShot(clickClip, clickClipVolume * _sfxVol);
         }
 
         private void EnsureEventSystem()
@@ -208,10 +433,23 @@ namespace PauseMenu
             return new Vector2(Mathf.Sin(rad), Mathf.Cos(rad)) * fanRadius;
         }
 
+        private Color ResolveItemAccent(string label)
+        {
+            string l = (label ?? string.Empty).Trim().ToLowerInvariant();
+            if (l.Contains("меню") || l.Contains("menu") || l.Contains("выход"))
+                return dangerColor;
+            if (l.Contains("продолж") || l.Contains("resume"))
+                return accentColor;
+            return Color.Lerp(accentColor, textColor, 0.35f);
+        }
+
         private RectTransform CreateItem(int index)
         {
+            string label = itemLabels[index];
+            Color itemAccent = ResolveItemAccent(label);
+
             var go = new GameObject($"PauseItem_{index}",
-                typeof(RectTransform), typeof(Image), typeof(Button), typeof(CanvasGroup));
+                typeof(RectTransform), typeof(CanvasGroup));
             go.transform.SetParent(_fanRoot, false);
 
             var rt = (RectTransform)go.transform;
@@ -219,27 +457,95 @@ namespace PauseMenu
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.sizeDelta = buttonSize;
 
-            var img = go.GetComponent<Image>();
+            // Мягкое свечение позади кнопки (как glow в главном меню)
+            var glowGO = new GameObject("Glow", typeof(RectTransform), typeof(Image));
+            glowGO.transform.SetParent(go.transform, false);
+            var glowRT = (RectTransform)glowGO.transform;
+            glowRT.anchorMin = new Vector2(0.5f, 0.5f);
+            glowRT.anchorMax = new Vector2(0.5f, 0.5f);
+            glowRT.sizeDelta = new Vector2(buttonSize.x * 1.38f, buttonSize.y * 2.15f);
+            var glowImg = glowGO.GetComponent<Image>();
+            glowImg.sprite = _glowSprite;
+            glowImg.color = new Color(itemAccent.r, itemAccent.g, itemAccent.b, 0f);
+            glowImg.raycastTarget = false;
+
+            // Основная скруглённая плашка
+            var bodyGO = new GameObject("Body", typeof(RectTransform), typeof(Image), typeof(Button));
+            bodyGO.transform.SetParent(go.transform, false);
+            var bodyRT = (RectTransform)bodyGO.transform;
+            bodyRT.anchorMin = Vector2.zero;
+            bodyRT.anchorMax = Vector2.one;
+            bodyRT.offsetMin = bodyRT.offsetMax = Vector2.zero;
+
+            var img = bodyGO.GetComponent<Image>();
+            img.sprite = _roundedButtonSprite;
+            img.type = Image.Type.Sliced;
             img.color = panelColor;
             img.raycastTarget = true;
 
+            // Тонкая скруглённая рамка
+            var borderGO = new GameObject("Border", typeof(RectTransform), typeof(Image));
+            borderGO.transform.SetParent(bodyGO.transform, false);
+            var borderRT = (RectTransform)borderGO.transform;
+            borderRT.anchorMin = Vector2.zero;
+            borderRT.anchorMax = Vector2.one;
+            borderRT.offsetMin = borderRT.offsetMax = Vector2.zero;
+            var borderImg = borderGO.GetComponent<Image>();
+            borderImg.sprite = _roundedBorderSprite;
+            borderImg.type = Image.Type.Sliced;
+            borderImg.color = new Color(itemAccent.r, itemAccent.g, itemAccent.b, 0.35f);
+            borderImg.raycastTarget = false;
+
+            // Акцентный индикатор слева внутри капсулы
+            var pillGO = new GameObject("AccentPill", typeof(RectTransform), typeof(Image));
+            pillGO.transform.SetParent(bodyGO.transform, false);
+            var pillRT = (RectTransform)pillGO.transform;
+            pillRT.anchorMin = new Vector2(0f, 0.5f);
+            pillRT.anchorMax = new Vector2(0f, 0.5f);
+            pillRT.pivot = new Vector2(0f, 0.5f);
+            pillRT.anchoredPosition = new Vector2(14f, 0f);
+            pillRT.sizeDelta = new Vector2(5f, buttonSize.y * 0.44f);
+            var pillImg = pillGO.GetComponent<Image>();
+            pillImg.sprite = _roundedButtonSprite;
+            pillImg.type = Image.Type.Sliced;
+            pillImg.color = new Color(itemAccent.r, itemAccent.g, itemAccent.b, 0.85f);
+            pillImg.raycastTarget = false;
+
+            // Текст кнопки
             var textGO = new GameObject("Label", typeof(RectTransform), typeof(Text));
-            textGO.transform.SetParent(go.transform, false);
+            textGO.transform.SetParent(bodyGO.transform, false);
             var trt = (RectTransform)textGO.transform;
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
-            trt.offsetMin = Vector2.zero;
-            trt.offsetMax = Vector2.zero;
+            trt.offsetMin = new Vector2(26f, 0f);
+            trt.offsetMax = new Vector2(-16f, 0f);
 
             var txt = textGO.GetComponent<Text>();
             txt.font = ResolveFont();
-            txt.text = itemLabels[index];
+            txt.text = label;
             txt.alignment = TextAnchor.MiddleCenter;
             txt.color = textColor;
             txt.fontSize = fontSize;
+            txt.fontStyle = FontStyle.Bold;
             txt.raycastTarget = false;
 
-            var btn = go.GetComponent<Button>();
+            var fx = bodyGO.AddComponent<MenuButtonFx>();
+            fx.targetScaleRoot = rt;
+            fx.background = img;
+            fx.border = borderImg;
+            fx.glow = glowImg;
+            fx.label = txt;
+            fx.baseBgColor = panelColor;
+            fx.hoverBgColor = Color.Lerp(panelColor, itemAccent, 0.24f);
+            fx.idleBorderColor = new Color(itemAccent.r, itemAccent.g, itemAccent.b, 0.35f);
+            fx.hoverBorderColor = new Color(itemAccent.r, itemAccent.g, itemAccent.b, 0.95f);
+            fx.glowColor = itemAccent;
+            fx.baseTextColor = textColor;
+            fx.hoverTextColor = Color.white;
+            fx.onHoverEnter = PlayHoverFx;
+            fx.onClickSound = PlayClickFx;
+
+            var btn = bodyGO.GetComponent<Button>();
             int captured = index;
             btn.onClick.AddListener(() => OnItemClicked(captured));
 
@@ -261,10 +567,24 @@ namespace PauseMenu
             _settingsPanel.anchoredPosition = _settingsCenterPos + Vector2.right * subMenuOffscreenOffsetX;
 
             var bg = panelGO.GetComponent<Image>();
+            bg.sprite = _roundedPanelSprite;
+            bg.type = Image.Type.Sliced;
             bg.color = subPanelColor;
 
+            var borderGO = new GameObject("PanelBorder", typeof(RectTransform), typeof(Image));
+            borderGO.transform.SetParent(panelGO.transform, false);
+            var bRT = (RectTransform)borderGO.transform;
+            bRT.anchorMin = Vector2.zero;
+            bRT.anchorMax = Vector2.one;
+            bRT.offsetMin = bRT.offsetMax = Vector2.zero;
+            var bImg = borderGO.GetComponent<Image>();
+            bImg.sprite = _roundedPanelBorderSprite;
+            bImg.type = Image.Type.Sliced;
+            bImg.color = new Color(accentColor.r, accentColor.g, accentColor.b, 0.32f);
+            bImg.raycastTarget = false;
+
             var vlg = panelGO.AddComponent<VerticalLayoutGroup>();
-            vlg.padding = new RectOffset(36, 36, 28, 28);
+            vlg.padding = new RectOffset(38, 38, 30, 30);
             vlg.spacing = 14f;
             vlg.childAlignment = TextAnchor.UpperCenter;
             vlg.childControlWidth = true;
@@ -274,7 +594,6 @@ namespace PauseMenu
 
             CreateSectionTitle(_settingsPanel, "НАСТРОЙКИ");
 
-            // Звук: Музыка, Эффекты (SFX), Вибрация
             _musicSlider = CreateSliderRow(_settingsPanel, "Музыка (Music)", 0f, 1f, v =>
             {
                 _musicVol = v;
@@ -297,7 +616,6 @@ namespace PauseMenu
                 if (isOn) PulseMobileVibration();
             });
 
-            // Управление: Чувствительность, Раскладка/Инверсия
             _sensitivitySlider = CreateSliderRow(_settingsPanel, "Чувствительность", 0.2f, 2.5f, v =>
             {
                 InputSensitivity = v;
@@ -306,8 +624,8 @@ namespace PauseMenu
                 OnSensitivityChanged?.Invoke(v);
             }, out _sensitivityValueText);
 
-            var schemeRow = CreateRowContainer(_settingsPanel, 52f);
-            _controlSchemeButton = CreateStyledButton(schemeRow, "Раскладка", panelColor, () =>
+            var schemeRow = CreateRowContainer(_settingsPanel, 54f);
+            _controlSchemeButton = CreateStyledButton(schemeRow, "Раскладка", panelColor, accentColor, () =>
             {
                 int count = (controlSchemeNames != null && controlSchemeNames.Length > 0)
                     ? controlSchemeNames.Length
@@ -319,15 +637,14 @@ namespace PauseMenu
             });
             _controlSchemeText = _controlSchemeButton.GetComponentInChildren<Text>();
 
-            // Графика: Низкое / Среднее / Высокое
             var qualTitleRow = CreateRowContainer(_settingsPanel, 30f);
             var qTitle = CreateLabel(qualTitleRow, "Графика", TextAnchor.MiddleLeft, Mathf.Max(18, fontSize - 4));
             qTitle.GetComponent<RectTransform>().anchorMin = Vector2.zero;
             qTitle.GetComponent<RectTransform>().anchorMax = Vector2.one;
 
-            var qualRow = CreateRowContainer(_settingsPanel, 50f);
+            var qualRow = CreateRowContainer(_settingsPanel, 52f);
             var hlg = qualRow.gameObject.AddComponent<HorizontalLayoutGroup>();
-            hlg.spacing = 10f;
+            hlg.spacing = 12f;
             hlg.childControlWidth = true;
             hlg.childControlHeight = true;
             hlg.childForceExpandWidth = true;
@@ -337,7 +654,7 @@ namespace PauseMenu
             for (int q = 0; q < 3; q++)
             {
                 int capturedQ = q;
-                _qualityButtons[q] = CreateStyledButton(qualRow, qualLabels[q], panelColor, () =>
+                _qualityButtons[q] = CreateStyledButton(qualRow, qualLabels[q], panelColor, accentColor, () =>
                 {
                     _qualityIdx = capturedQ;
                     PlayerPrefs.SetInt(PrefQualityLevel, capturedQ);
@@ -346,13 +663,13 @@ namespace PauseMenu
                 });
             }
 
-            // Назад
-            var backRow = CreateRowContainer(_settingsPanel, 58f);
-            CreateStyledButton(backRow, "Назад", accentColor, () =>
-            {
-                if (PauseMenuController.Instance != null)
-                    PauseMenuController.Instance.NavigateBackFromSubMenu();
-            });
+            var backRow = CreateRowContainer(_settingsPanel, 60f);
+            CreateStyledButton(backRow, "Назад",
+                Color.Lerp(panelColor, accentColor, 0.22f), accentColor, () =>
+                {
+                    if (PauseMenuController.Instance != null)
+                        PauseMenuController.Instance.NavigateBackFromSubMenu();
+                });
 
             panelGO.SetActive(false);
         }
@@ -360,16 +677,31 @@ namespace PauseMenu
         private void BuildConfirmDialog(Transform parent)
         {
             _confirmDialog = new GameObject("ConfirmMainMenuDialog",
-                typeof(RectTransform), typeof(Image));
+                typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
             _confirmDialog.transform.SetParent(parent, false);
 
-            var rt = _confirmDialog.GetComponent<RectTransform>();
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(520f, 250f);
+            _confirmRT = _confirmDialog.GetComponent<RectTransform>();
+            _confirmCanvasGroup = _confirmDialog.GetComponent<CanvasGroup>();
+            _confirmRT.anchorMin = _confirmRT.anchorMax = new Vector2(0.5f, 0.5f);
+            _confirmRT.pivot = new Vector2(0.5f, 0.5f);
+            _confirmRT.sizeDelta = new Vector2(540f, 260f);
 
             var img = _confirmDialog.GetComponent<Image>();
-            img.color = new Color(0.04f, 0.05f, 0.07f, 0.98f);
+            img.sprite = _roundedPanelSprite;
+            img.type = Image.Type.Sliced;
+            img.color = new Color(0.05f, 0.06f, 0.10f, 0.98f);
+
+            var borderGO = new GameObject("DialogBorder", typeof(RectTransform), typeof(Image));
+            borderGO.transform.SetParent(_confirmDialog.transform, false);
+            var bRT = (RectTransform)borderGO.transform;
+            bRT.anchorMin = Vector2.zero;
+            bRT.anchorMax = Vector2.one;
+            bRT.offsetMin = bRT.offsetMax = Vector2.zero;
+            var bImg = borderGO.GetComponent<Image>();
+            bImg.sprite = _roundedPanelBorderSprite;
+            bImg.type = Image.Type.Sliced;
+            bImg.color = new Color(dangerColor.r, dangerColor.g, dangerColor.b, 0.55f);
+            bImg.raycastTarget = false;
 
             var msgGO = new GameObject("Message", typeof(RectTransform), typeof(Text));
             msgGO.transform.SetParent(_confirmDialog.transform, false);
@@ -384,17 +716,20 @@ namespace PauseMenu
             msgTxt.alignment = TextAnchor.MiddleCenter;
             msgTxt.color = textColor;
             msgTxt.fontSize = fontSize;
+            msgTxt.raycastTarget = false;
 
-            var yesBtn = CreateStyledButton(_confirmDialog.transform, "Да", dangerColor, ConfirmExitToMainMenu);
+            var yesBtn = CreateStyledButton(_confirmDialog.transform, "Да",
+                Color.Lerp(panelColor, dangerColor, 0.35f), dangerColor, ConfirmExitToMainMenu);
             var yesRT = yesBtn.GetComponent<RectTransform>();
-            yesRT.anchorMin = new Vector2(0.12f, 0.12f);
-            yesRT.anchorMax = new Vector2(0.46f, 0.34f);
+            yesRT.anchorMin = new Vector2(0.11f, 0.13f);
+            yesRT.anchorMax = new Vector2(0.46f, 0.36f);
             yesRT.offsetMin = yesRT.offsetMax = Vector2.zero;
 
-            var noBtn = CreateStyledButton(_confirmDialog.transform, "Нет", panelColor, CloseConfirmDialog);
+            var noBtn = CreateStyledButton(_confirmDialog.transform, "Нет",
+                panelColor, accentColor, CloseConfirmDialog);
             var noRT = noBtn.GetComponent<RectTransform>();
-            noRT.anchorMin = new Vector2(0.54f, 0.12f);
-            noRT.anchorMax = new Vector2(0.88f, 0.34f);
+            noRT.anchorMin = new Vector2(0.54f, 0.13f);
+            noRT.anchorMax = new Vector2(0.89f, 0.36f);
             noRT.offsetMin = noRT.offsetMax = Vector2.zero;
 
             _confirmDialog.SetActive(false);
@@ -414,12 +749,26 @@ namespace PauseMenu
 
         private void CreateSectionTitle(Transform parent, string title)
         {
-            var row = CreateRowContainer(parent, 44f);
+            var row = CreateRowContainer(parent, 48f);
             var txt = CreateLabel(row, title, TextAnchor.MiddleCenter, fontSize + 6);
             txt.fontStyle = FontStyle.Bold;
+            txt.color = accentColor;
             var rt = txt.GetComponent<RectTransform>();
             rt.anchorMin = Vector2.zero;
             rt.anchorMax = Vector2.one;
+
+            var lineGO = new GameObject("TitleUnderline", typeof(RectTransform), typeof(Image));
+            lineGO.transform.SetParent(row, false);
+            var lRT = (RectTransform)lineGO.transform;
+            lRT.anchorMin = new Vector2(0.25f, 0f);
+            lRT.anchorMax = new Vector2(0.75f, 0f);
+            lRT.sizeDelta = new Vector2(0f, 2f);
+            lRT.anchoredPosition = new Vector2(0f, 2f);
+            var lImg = lineGO.GetComponent<Image>();
+            lImg.sprite = _roundedButtonSprite;
+            lImg.type = Image.Type.Sliced;
+            lImg.color = new Color(accentColor.r, accentColor.g, accentColor.b, 0.45f);
+            lImg.raycastTarget = false;
         }
 
         private Text CreateLabel(Transform parent, string text, TextAnchor align, int size)
@@ -438,7 +787,7 @@ namespace PauseMenu
 
         private Slider CreateSliderRow(Transform parent, string label, float min, float max, UnityAction<float> onChanged, out Text valueLabel)
         {
-            var row = CreateRowContainer(parent, 48f);
+            var row = CreateRowContainer(parent, 50f);
 
             var lbl = CreateLabel(row, label, TextAnchor.MiddleLeft, Mathf.Max(18, fontSize - 3));
             var lblRT = lbl.GetComponent<RectTransform>();
@@ -449,8 +798,8 @@ namespace PauseMenu
             var sliderGO = new GameObject("Slider", typeof(RectTransform), typeof(Slider));
             sliderGO.transform.SetParent(row, false);
             var sRT = sliderGO.GetComponent<RectTransform>();
-            sRT.anchorMin = new Vector2(0.44f, 0.2f);
-            sRT.anchorMax = new Vector2(0.82f, 0.8f);
+            sRT.anchorMin = new Vector2(0.44f, 0.22f);
+            sRT.anchorMax = new Vector2(0.82f, 0.78f);
             sRT.offsetMin = sRT.offsetMax = Vector2.zero;
 
             var bgGO = new GameObject("Background", typeof(RectTransform), typeof(Image));
@@ -459,7 +808,10 @@ namespace PauseMenu
             bgRT.anchorMin = new Vector2(0f, 0.25f);
             bgRT.anchorMax = new Vector2(1f, 0.75f);
             bgRT.offsetMin = bgRT.offsetMax = Vector2.zero;
-            bgGO.GetComponent<Image>().color = new Color(0.2f, 0.22f, 0.26f, 1f);
+            var bgImg = bgGO.GetComponent<Image>();
+            bgImg.sprite = _roundedButtonSprite;
+            bgImg.type = Image.Type.Sliced;
+            bgImg.color = new Color(0.18f, 0.21f, 0.28f, 1f);
 
             var fillArea = new GameObject("Fill Area", typeof(RectTransform));
             fillArea.transform.SetParent(sliderGO.transform, false);
@@ -474,22 +826,28 @@ namespace PauseMenu
             fRT.anchorMin = Vector2.zero;
             fRT.anchorMax = new Vector2(0f, 1f);
             fRT.sizeDelta = Vector2.zero;
-            fill.GetComponent<Image>().color = accentColor;
+            var fillImg = fill.GetComponent<Image>();
+            fillImg.sprite = _roundedButtonSprite;
+            fillImg.type = Image.Type.Sliced;
+            fillImg.color = accentColor;
 
             var handleArea = new GameObject("Handle Slide Area", typeof(RectTransform));
             handleArea.transform.SetParent(sliderGO.transform, false);
             var haRT = handleArea.GetComponent<RectTransform>();
-            haRT.anchorMin = new Vector2(0f, 0.1f);
-            haRT.anchorMax = new Vector2(1f, 0.9f);
+            haRT.anchorMin = new Vector2(0f, 0.05f);
+            haRT.anchorMax = new Vector2(1f, 0.95f);
             haRT.offsetMin = haRT.offsetMax = Vector2.zero;
 
             var handle = new GameObject("Handle", typeof(RectTransform), typeof(Image));
             handle.transform.SetParent(handleArea.transform, false);
             var hRT = handle.GetComponent<RectTransform>();
-            hRT.sizeDelta = new Vector2(24f, 0f);
-            handle.GetComponent<Image>().color = Color.white;
+            hRT.sizeDelta = new Vector2(26f, 26f);
+            var handleImg = handle.GetComponent<Image>();
+            handleImg.sprite = _circleSprite;
+            handleImg.color = Color.white;
 
             var valTxt = CreateLabel(row, "0%", TextAnchor.MiddleRight, Mathf.Max(18, fontSize - 3));
+            valTxt.color = accentColor;
             var vRT = valTxt.GetComponent<RectTransform>();
             vRT.anchorMin = new Vector2(0.84f, 0f);
             vRT.anchorMax = new Vector2(1f, 1f);
@@ -501,7 +859,7 @@ namespace PauseMenu
             slider.maxValue = max;
             slider.fillRect = fRT;
             slider.handleRect = hRT;
-            slider.targetGraphic = handle.GetComponent<Image>();
+            slider.targetGraphic = handleImg;
             slider.direction = Slider.Direction.LeftToRight;
 
             Text capturedVal = valTxt;
@@ -521,19 +879,19 @@ namespace PauseMenu
 
         private Toggle CreateToggleRow(Transform parent, string label, UnityAction<bool> onChanged)
         {
-            var row = CreateRowContainer(parent, 48f);
+            var row = CreateRowContainer(parent, 50f);
 
             var lbl = CreateLabel(row, label, TextAnchor.MiddleLeft, Mathf.Max(18, fontSize - 3));
             var lblRT = lbl.GetComponent<RectTransform>();
             lblRT.anchorMin = new Vector2(0f, 0f);
-            lblRT.anchorMax = new Vector2(0.75f, 1f);
+            lblRT.anchorMax = new Vector2(0.76f, 1f);
             lblRT.offsetMin = lblRT.offsetMax = Vector2.zero;
 
             var toggleGO = new GameObject("Toggle", typeof(RectTransform), typeof(Toggle));
             toggleGO.transform.SetParent(row, false);
             var tRT = toggleGO.GetComponent<RectTransform>();
-            tRT.anchorMin = new Vector2(0.78f, 0.12f);
-            tRT.anchorMax = new Vector2(0.98f, 0.88f);
+            tRT.anchorMin = new Vector2(0.82f, 0.14f);
+            tRT.anchorMax = new Vector2(0.98f, 0.86f);
             tRT.offsetMin = tRT.offsetMax = Vector2.zero;
 
             var boxGO = new GameObject("Background", typeof(RectTransform), typeof(Image));
@@ -542,38 +900,76 @@ namespace PauseMenu
             bRT.anchorMin = Vector2.zero;
             bRT.anchorMax = Vector2.one;
             bRT.offsetMin = bRT.offsetMax = Vector2.zero;
-            boxGO.GetComponent<Image>().color = new Color(0.22f, 0.25f, 0.3f, 1f);
+            var boxImg = boxGO.GetComponent<Image>();
+            boxImg.sprite = _roundedButtonSprite;
+            boxImg.type = Image.Type.Sliced;
+            boxImg.color = new Color(0.18f, 0.22f, 0.30f, 1f);
 
             var checkGO = new GameObject("Checkmark", typeof(RectTransform), typeof(Image));
             checkGO.transform.SetParent(boxGO.transform, false);
             var cRT = checkGO.GetComponent<RectTransform>();
-            cRT.anchorMin = new Vector2(0.2f, 0.2f);
-            cRT.anchorMax = new Vector2(0.8f, 0.8f);
+            cRT.anchorMin = new Vector2(0.22f, 0.22f);
+            cRT.anchorMax = new Vector2(0.78f, 0.78f);
             cRT.offsetMin = cRT.offsetMax = Vector2.zero;
-            checkGO.GetComponent<Image>().color = accentColor;
+            var checkImg = checkGO.GetComponent<Image>();
+            checkImg.sprite = _roundedButtonSprite;
+            checkImg.type = Image.Type.Sliced;
+            checkImg.color = accentColor;
 
             var toggle = toggleGO.GetComponent<Toggle>();
-            toggle.graphic = checkGO.GetComponent<Image>();
-            toggle.targetGraphic = boxGO.GetComponent<Image>();
+            toggle.graphic = checkImg;
+            toggle.targetGraphic = boxImg;
             toggle.onValueChanged.AddListener(onChanged);
 
             return toggle;
         }
 
-        private Button CreateStyledButton(Transform parent, string label, Color bgColor, UnityAction onClick)
+        private Button CreateStyledButton(Transform parent, string label, Color bgColor, Color ringAccent, UnityAction onClick)
         {
             var go = new GameObject("Button_" + label,
                 typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
 
             var img = go.GetComponent<Image>();
+            img.sprite = _roundedButtonSprite;
+            img.type = Image.Type.Sliced;
             img.color = bgColor;
 
+            var borderGO = new GameObject("Border", typeof(RectTransform), typeof(Image));
+            borderGO.transform.SetParent(go.transform, false);
+            var bRT = (RectTransform)borderGO.transform;
+            bRT.anchorMin = Vector2.zero;
+            bRT.anchorMax = Vector2.one;
+            bRT.offsetMin = bRT.offsetMax = Vector2.zero;
+            var bImg = borderGO.GetComponent<Image>();
+            bImg.sprite = _roundedBorderSprite;
+            bImg.type = Image.Type.Sliced;
+            bImg.color = new Color(ringAccent.r, ringAccent.g, ringAccent.b, 0.38f);
+            bImg.raycastTarget = false;
+
             var txt = CreateLabel(go.transform, label, TextAnchor.MiddleCenter, Mathf.Max(18, fontSize - 2));
+            txt.fontStyle = FontStyle.Bold;
             var tRT = txt.GetComponent<RectTransform>();
             tRT.anchorMin = Vector2.zero;
             tRT.anchorMax = Vector2.one;
-            tRT.offsetMin = tRT.offsetMax = Vector2.zero;
+            tRT.offsetMin = new Vector2(12f, 0f);
+            tRT.offsetMax = new Vector2(-12f, 0f);
+
+            var fx = go.AddComponent<MenuButtonFx>();
+            fx.targetScaleRoot = (RectTransform)go.transform;
+            fx.background = img;
+            fx.border = bImg;
+            fx.label = txt;
+            fx.baseBgColor = bgColor;
+            fx.hoverBgColor = Color.Lerp(bgColor, ringAccent, 0.25f);
+            fx.idleBorderColor = new Color(ringAccent.r, ringAccent.g, ringAccent.b, 0.38f);
+            fx.hoverBorderColor = new Color(ringAccent.r, ringAccent.g, ringAccent.b, 0.92f);
+            fx.glowColor = ringAccent;
+            fx.baseTextColor = textColor;
+            fx.hoverTextColor = Color.white;
+            fx.hoverScale = 1.035f;
+            fx.onHoverEnter = PlayHoverFx;
+            fx.onClickSound = PlayClickFx;
 
             var btn = go.GetComponent<Button>();
             btn.onClick.AddListener(onClick);
@@ -639,8 +1035,21 @@ namespace PauseMenu
             for (int i = 0; i < _qualityButtons.Length; i++)
             {
                 if (_qualityButtons[i] == null) continue;
-                var img = _qualityButtons[i].GetComponent<Image>();
-                img.color = (i == _qualityIdx) ? accentColor : panelColor;
+                var fx = _qualityButtons[i].GetComponent<MenuButtonFx>();
+                bool active = (i == _qualityIdx);
+                Color baseCol = active ? Color.Lerp(panelColor, accentColor, 0.34f) : panelColor;
+                Color borderCol = active
+                    ? new Color(accentColor.r, accentColor.g, accentColor.b, 0.95f)
+                    : new Color(accentColor.r, accentColor.g, accentColor.b, 0.35f);
+
+                _qualityButtons[i].GetComponent<Image>().color = baseCol;
+                if (fx != null)
+                {
+                    fx.baseBgColor = baseCol;
+                    fx.idleBorderColor = borderCol;
+                    if (fx.border != null) fx.border.color = borderCol;
+                    if (fx.label != null) fx.label.color = active ? Color.white : textColor;
+                }
             }
         }
 
@@ -737,14 +1146,45 @@ namespace PauseMenu
 
         public void OpenConfirmDialog()
         {
-            if (_confirmDialog != null)
-                _confirmDialog.SetActive(true);
+            if (_confirmDialog == null) return;
+            _confirmDialog.SetActive(true);
+            if (_confirmRoutine != null) StopCoroutine(_confirmRoutine);
+            _confirmRoutine = StartCoroutine(AnimateConfirmDialog(true));
         }
 
         public void CloseConfirmDialog()
         {
-            if (_confirmDialog != null)
-                _confirmDialog.SetActive(false);
+            if (_confirmDialog == null) return;
+            if (!_confirmDialog.activeSelf) return;
+            if (_confirmRoutine != null) StopCoroutine(_confirmRoutine);
+            _confirmRoutine = StartCoroutine(AnimateConfirmDialog(false));
+        }
+
+        private IEnumerator AnimateConfirmDialog(bool show)
+        {
+            float dur = 0.22f;
+            float elapsed = 0f;
+            float startAlpha = _confirmCanvasGroup != null ? _confirmCanvasGroup.alpha : (show ? 0f : 1f);
+            float endAlpha = show ? 1f : 0f;
+            Vector3 startScale = _confirmRT != null ? _confirmRT.localScale : (show ? Vector3.one * 0.88f : Vector3.one);
+            Vector3 endScale = show ? Vector3.one : Vector3.one * 0.9f;
+
+            while (elapsed < dur)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / dur);
+                float inv = 1f - t;
+                float e = show ? (1f - inv * inv * inv) : (t * t);
+
+                if (_confirmCanvasGroup != null) _confirmCanvasGroup.alpha = Mathf.Lerp(startAlpha, endAlpha, e);
+                if (_confirmRT != null) _confirmRT.localScale = Vector3.LerpUnclamped(startScale, endScale, e);
+                yield return null;
+            }
+
+            if (_confirmCanvasGroup != null) _confirmCanvasGroup.alpha = endAlpha;
+            if (_confirmRT != null) _confirmRT.localScale = endScale;
+            if (!show && _confirmDialog != null) _confirmDialog.SetActive(false);
+            _confirmRoutine = null;
         }
 
         public void RestartCurrentRun()
@@ -756,7 +1196,7 @@ namespace PauseMenu
 
         public void ConfirmExitToMainMenu()
         {
-            CloseConfirmDialog();
+            if (_confirmDialog != null) _confirmDialog.SetActive(false);
             Time.timeScale = 1f;
 
             if (!string.IsNullOrEmpty(mainMenuSceneName) && Application.CanStreamedLevelBeLoaded(mainMenuSceneName))
@@ -791,11 +1231,15 @@ namespace PauseMenu
         /// <summary>Мгновенно сбрасывает все элементы в «невидимое» состояние перед открытием.</summary>
         public void HideAll()
         {
+            EnsureDefaultCurves();
             IsSubMenuOpen = false;
-            CloseConfirmDialog();
+            if (_confirmRoutine != null) { StopCoroutine(_confirmRoutine); _confirmRoutine = null; }
+            if (_confirmDialog != null) _confirmDialog.SetActive(false);
 
             if (_fanRoot != null)
                 _fanRoot.anchoredPosition = _fanBaseAnchoredPos;
+            if (_fanCanvasGroup != null)
+                _fanCanvasGroup.alpha = 1f;
 
             foreach (var it in _items)
             {
@@ -803,7 +1247,7 @@ namespace PauseMenu
                 it.anchoredPosition = Vector2.zero;
                 it.localRotation = Quaternion.identity;
                 var cg = it.GetComponent<CanvasGroup>();
-                if (cg != null) cg.alpha = 1f;
+                if (cg != null) cg.alpha = 0f;
             }
 
             if (_settingsPanel != null)
@@ -811,6 +1255,8 @@ namespace PauseMenu
                 _settingsPanel.anchoredPosition = _settingsCenterPos + Vector2.right * subMenuOffscreenOffsetX;
                 _settingsPanel.gameObject.SetActive(false);
             }
+            if (_settingsCanvasGroup != null)
+                _settingsCanvasGroup.alpha = 0f;
 
             SetInteractable(true);
         }
@@ -823,11 +1269,14 @@ namespace PauseMenu
 
         public IEnumerator RevealFan()
         {
+            EnsureDefaultCurves();
             IsSubMenuOpen = false;
-            CloseConfirmDialog();
+            if (_confirmDialog != null) _confirmDialog.SetActive(false);
 
             if (_fanRoot != null)
                 _fanRoot.anchoredPosition = _fanBaseAnchoredPos;
+            if (_fanCanvasGroup != null)
+                _fanCanvasGroup.alpha = 1f;
 
             if (_settingsPanel != null)
             {
@@ -853,7 +1302,8 @@ namespace PauseMenu
         /// <summary>Плавно сдвигает веер влево за экран, а подменю настроек выдвигает справа на центр.</summary>
         public IEnumerator SlideToSubMenu()
         {
-            CloseConfirmDialog();
+            EnsureDefaultCurves();
+            if (_confirmDialog != null) _confirmDialog.SetActive(false);
             SetInteractable(false);
 
             if (_settingsPanel != null)
@@ -861,6 +1311,8 @@ namespace PauseMenu
                 _settingsPanel.gameObject.SetActive(true);
                 _settingsPanel.anchoredPosition = _settingsCenterPos + Vector2.right * subMenuOffscreenOffsetX;
             }
+            if (_settingsCanvasGroup != null)
+                _settingsCanvasGroup.alpha = 0f;
 
             Vector2 fanStart = _fanRoot != null ? _fanRoot.anchoredPosition : _fanBaseAnchoredPos;
             Vector2 fanEnd = _fanBaseAnchoredPos + Vector2.left * Mathf.Abs(fanExitOffsetX);
@@ -869,10 +1321,6 @@ namespace PauseMenu
                 : _settingsCenterPos + Vector2.right * Mathf.Abs(subMenuOffscreenOffsetX);
             Vector2 subEnd = _settingsCenterPos;
 
-            AnimationCurve curve = (subMenuSlideCurve == null || subMenuSlideCurve.length == 0)
-                ? AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)
-                : subMenuSlideCurve;
-
             float dur = Mathf.Max(0.0001f, subMenuSlideDuration);
             float elapsed = 0f;
 
@@ -880,22 +1328,30 @@ namespace PauseMenu
             {
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / dur);
-                float e = curve.Evaluate(t);
+                float e = subMenuSlideCurve.Evaluate(t);
 
                 if (_fanRoot != null)
                     _fanRoot.anchoredPosition = Vector2.LerpUnclamped(fanStart, fanEnd, e);
+                if (_fanCanvasGroup != null)
+                    _fanCanvasGroup.alpha = Mathf.Lerp(1f, 0.25f, e);
 
                 if (_settingsPanel != null)
                     _settingsPanel.anchoredPosition = Vector2.LerpUnclamped(subStart, subEnd, e);
+                if (_settingsCanvasGroup != null)
+                    _settingsCanvasGroup.alpha = Mathf.Lerp(0f, 1f, Mathf.Clamp01(t * 1.4f));
 
                 yield return null;
             }
 
             if (_fanRoot != null)
                 _fanRoot.anchoredPosition = fanEnd;
+            if (_fanCanvasGroup != null)
+                _fanCanvasGroup.alpha = 0f;
 
             if (_settingsPanel != null)
                 _settingsPanel.anchoredPosition = subEnd;
+            if (_settingsCanvasGroup != null)
+                _settingsCanvasGroup.alpha = 1f;
 
             IsSubMenuOpen = true;
             SetInteractable(true);
@@ -904,7 +1360,8 @@ namespace PauseMenu
         /// <summary>Плавно сдвигает подменю вправо за экран и возвращает веер слева на исходные позиции.</summary>
         public IEnumerator SlideBackFromSubMenu()
         {
-            CloseConfirmDialog();
+            EnsureDefaultCurves();
+            if (_confirmDialog != null) _confirmDialog.SetActive(false);
             SetInteractable(false);
 
             for (int i = 0; i < _items.Count; i++)
@@ -917,6 +1374,9 @@ namespace PauseMenu
                 if (cg != null) cg.alpha = 1f;
             }
 
+            if (_fanCanvasGroup != null)
+                _fanCanvasGroup.alpha = 0.25f;
+
             Vector2 subStart = _settingsPanel != null ? _settingsPanel.anchoredPosition : _settingsCenterPos;
             Vector2 subEnd = _settingsCenterPos + Vector2.right * Mathf.Abs(subMenuOffscreenOffsetX);
 
@@ -925,10 +1385,6 @@ namespace PauseMenu
                 : _fanBaseAnchoredPos + Vector2.left * Mathf.Abs(fanExitOffsetX);
             Vector2 fanEnd = _fanBaseAnchoredPos;
 
-            AnimationCurve curve = (subMenuSlideCurve == null || subMenuSlideCurve.length == 0)
-                ? AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)
-                : subMenuSlideCurve;
-
             float dur = Mathf.Max(0.0001f, subMenuSlideDuration);
             float elapsed = 0f;
 
@@ -936,13 +1392,17 @@ namespace PauseMenu
             {
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / dur);
-                float e = curve.Evaluate(t);
+                float e = subMenuSlideCurve.Evaluate(t);
 
                 if (_settingsPanel != null)
                     _settingsPanel.anchoredPosition = Vector2.LerpUnclamped(subStart, subEnd, e);
+                if (_settingsCanvasGroup != null)
+                    _settingsCanvasGroup.alpha = Mathf.Lerp(1f, 0f, Mathf.Clamp01(t * 1.3f));
 
                 if (_fanRoot != null)
                     _fanRoot.anchoredPosition = Vector2.LerpUnclamped(fanStart, fanEnd, e);
+                if (_fanCanvasGroup != null)
+                    _fanCanvasGroup.alpha = Mathf.Lerp(0.25f, 1f, Mathf.Clamp01(t * 1.25f));
 
                 yield return null;
             }
@@ -952,9 +1412,13 @@ namespace PauseMenu
                 _settingsPanel.anchoredPosition = subEnd;
                 _settingsPanel.gameObject.SetActive(false);
             }
+            if (_settingsCanvasGroup != null)
+                _settingsCanvasGroup.alpha = 0f;
 
             if (_fanRoot != null)
                 _fanRoot.anchoredPosition = fanEnd;
+            if (_fanCanvasGroup != null)
+                _fanCanvasGroup.alpha = 1f;
 
             IsSubMenuOpen = false;
             SetInteractable(true);
@@ -963,7 +1427,8 @@ namespace PauseMenu
         /// <summary>Плавно роняет все пункты вниз и завершается, когда все уже вне кадра.</summary>
         public IEnumerator FallDownAll()
         {
-            CloseConfirmDialog();
+            EnsureDefaultCurves();
+            if (_confirmDialog != null) _confirmDialog.SetActive(false);
             SetInteractable(false);
 
             if (_settingsPanel != null && _settingsPanel.gameObject.activeSelf)
@@ -971,6 +1436,8 @@ namespace PauseMenu
 
             if (_fanRoot != null)
                 _fanRoot.anchoredPosition = _fanBaseAnchoredPos;
+            if (_fanCanvasGroup != null)
+                _fanCanvasGroup.alpha = 1f;
 
             int n = _items.Count;
             if (n == 0) yield break;
@@ -989,6 +1456,7 @@ namespace PauseMenu
         private IEnumerator AnimateItem(int index, int total)
         {
             var rt = _items[index];
+            var cg = rt.GetComponent<CanvasGroup>();
 
             Vector2 target = index < _fanTargetPositions.Count
                 ? _fanTargetPositions[index]
@@ -997,12 +1465,8 @@ namespace PauseMenu
             float t01 = total <= 1 ? 0.5f : (float)index / (total - 1);
             float spread = Mathf.Lerp(-fanAngle * 0.5f, fanAngle * 0.5f, t01);
             float angle = fanBaseAngle + spread;
-            Quaternion startRot = Quaternion.Euler(0f, 0f, -angle);
+            Quaternion startRot = Quaternion.Euler(0f, 0f, -angle * 0.65f);
             Quaternion endRot = Quaternion.identity;
-
-            AnimationCurve curve = (revealCurve == null || revealCurve.length == 0)
-                ? AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)
-                : revealCurve;
 
             float dur = Mathf.Max(0.0001f, itemRevealDuration);
             float elapsed = 0f;
@@ -1011,17 +1475,21 @@ namespace PauseMenu
             {
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / dur);
-                float e = curve.Evaluate(t);
+                float e = revealCurve.Evaluate(t);
 
                 rt.anchoredPosition = Vector2.LerpUnclamped(Vector2.zero, target, e);
-                rt.localScale = Vector3.one * e;
-                rt.localRotation = Quaternion.Slerp(startRot, endRot, e);
+                rt.localScale = Vector3.one * Mathf.Max(0f, e);
+                rt.localRotation = Quaternion.SlerpUnclamped(startRot, endRot, e);
+                if (cg != null)
+                    cg.alpha = Mathf.Clamp01(t * 2.2f);
+
                 yield return null;
             }
 
             rt.anchoredPosition = target;
             rt.localScale = Vector3.one;
             rt.localRotation = Quaternion.identity;
+            if (cg != null) cg.alpha = 1f;
         }
 
         private IEnumerator FallItem(int index, Action onDone)
@@ -1041,10 +1509,6 @@ namespace PauseMenu
 
             float startAlpha = cg != null ? cg.alpha : 1f;
 
-            AnimationCurve curve = (fallCurve == null || fallCurve.length == 0)
-                ? AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)
-                : fallCurve;
-
             float dur = Mathf.Max(0.0001f, fallDuration);
             float elapsed = 0f;
 
@@ -1052,10 +1516,10 @@ namespace PauseMenu
             {
                 elapsed += Time.unscaledDeltaTime;
                 float t = Mathf.Clamp01(elapsed / dur);
-                float e = curve.Evaluate(t);
+                float e = fallCurve.Evaluate(t);
 
                 rt.anchoredPosition = Vector2.LerpUnclamped(startPos, endPos, e);
-                rt.localRotation = Quaternion.Slerp(startRot, endRot, e);
+                rt.localRotation = Quaternion.SlerpUnclamped(startRot, endRot, e);
                 rt.localScale = Vector3.LerpUnclamped(startScale, endScale, e);
                 if (fadeWhileFalling && cg != null)
                     cg.alpha = Mathf.Lerp(startAlpha, 0f, e);
@@ -1069,6 +1533,108 @@ namespace PauseMenu
             if (cg != null) cg.alpha = 0f;
 
             onDone?.Invoke();
+        }
+
+        private sealed class MenuButtonFx : MonoBehaviour,
+            IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
+        {
+            public RectTransform targetScaleRoot;
+            public Image background;
+            public Image border;
+            public Image glow;
+            public Text label;
+
+            public Color baseBgColor;
+            public Color hoverBgColor;
+            public Color idleBorderColor;
+            public Color hoverBorderColor;
+            public Color glowColor;
+            public Color baseTextColor;
+            public Color hoverTextColor;
+            public float hoverScale = 1.05f;
+
+            public Action onHoverEnter;
+            public Action onClickSound;
+
+            private bool _hovered;
+            private bool _pressed;
+            private float _hoverAmt;
+            private float _pulsePhase;
+
+            public void OnPointerEnter(PointerEventData eventData)
+            {
+                if (!_hovered)
+                {
+                    _hovered = true;
+                    onHoverEnter?.Invoke();
+                }
+            }
+
+            public void OnPointerExit(PointerEventData eventData)
+            {
+                _hovered = false;
+                _pressed = false;
+            }
+
+            public void OnPointerDown(PointerEventData eventData)
+            {
+                _pressed = true;
+                onClickSound?.Invoke();
+            }
+
+            public void OnPointerUp(PointerEventData eventData)
+            {
+                _pressed = false;
+            }
+
+            private void OnDisable()
+            {
+                _hovered = false;
+                _pressed = false;
+                _hoverAmt = 0f;
+            }
+
+            private void Update()
+            {
+                float dt = Time.unscaledDeltaTime;
+                float target = _hovered ? 1f : 0f;
+                _hoverAmt = Mathf.Lerp(_hoverAmt, target, dt * 13f);
+                _pulsePhase += dt * 4f;
+
+                float pressMult = _pressed ? 0.96f : 1f;
+                float scale = Mathf.Lerp(1f, hoverScale, _hoverAmt) * pressMult;
+
+                if (targetScaleRoot != null && targetScaleRoot.localScale.x > 0.001f)
+                {
+                    // Не перебиваем анимацию раскрытия/падения, если родитель сейчас масштабируется
+                    if (targetScaleRoot.parent != null && targetScaleRoot.parent.name == "FanRoot")
+                    {
+                        float currentMag = targetScaleRoot.localScale.x;
+                        if (currentMag > 0.85f)
+                            targetScaleRoot.localScale = Vector3.one * scale;
+                    }
+                    else
+                    {
+                        targetScaleRoot.localScale = Vector3.one * scale;
+                    }
+                }
+
+                if (background != null)
+                    background.color = Color.Lerp(baseBgColor, hoverBgColor, _hoverAmt);
+
+                if (border != null)
+                    border.color = Color.Lerp(idleBorderColor, hoverBorderColor, _hoverAmt);
+
+                if (label != null)
+                    label.color = Color.Lerp(baseTextColor, hoverTextColor, _hoverAmt);
+
+                if (glow != null)
+                {
+                    float pulse = 0.85f + 0.15f * Mathf.Sin(_pulsePhase);
+                    float gAlpha = _hoverAmt * 0.42f * pulse;
+                    glow.color = new Color(glowColor.r, glowColor.g, glowColor.b, gAlpha);
+                }
+            }
         }
     }
 }
