@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -13,6 +14,10 @@ namespace PauseMenu
         [SerializeField] private PauseTrainMover trainMover;
         [SerializeField] private PauseMenuUIBuilder uiBuilder;
         [SerializeField] private Camera menuCamera;
+
+        [Header("Resume Countdown Hook")]
+        [Tooltip("Вызывается перед снятием паузы (например, для запуска 3-секундного отсчета в игре).")]
+        public UnityEngine.Events.UnityEvent onBeforeResume;
 
         [Header("Gameplay camera (авто-поиск)")]
         [SerializeField] private bool disableGameplayCameraWhilePaused = false;
@@ -36,10 +41,14 @@ namespace PauseMenu
         [SerializeField] private bool manageCursorDuringPause = true;
 
         public bool IsPaused { get; private set; }
+        public bool IsBusy => _isOpening || _isClosing || _isTransitioning;
 
         private Coroutine _openRoutine;
         private Coroutine _closeRoutine;
+        private Coroutine _subMenuRoutine;
+        private bool _isOpening;
         private bool _isClosing;
+        private bool _isTransitioning;
 
         private RenderTexture _snapshotRT;
         private GameObject _snapshotQuad;
@@ -56,7 +65,7 @@ namespace PauseMenu
         private bool _savedCursorVisible;
 
         private bool MenuCameraIsSeparate =>
-            menuCamera != null && !menuCamera.transform.IsChildOf(pauseMenuRoot.transform);
+            menuCamera != null && pauseMenuRoot != null && !menuCamera.transform.IsChildOf(pauseMenuRoot.transform);
 
         private void Awake()
         {
@@ -68,30 +77,139 @@ namespace PauseMenu
         {
             if (Instance == this) Instance = null;
 
-            if (_snapshotRT != null)       { _snapshotRT.Release(); Destroy(_snapshotRT); _snapshotRT = null; }
+            if (_snapshotRT != null) { _snapshotRT.Release(); Destroy(_snapshotRT); _snapshotRT = null; }
             if (_snapshotMaterial != null) { Destroy(_snapshotMaterial); _snapshotMaterial = null; }
-            if (_snapshotQuad != null)     { Destroy(_snapshotQuad);     _snapshotQuad     = null; }
+            if (_snapshotQuad != null) { Destroy(_snapshotQuad); _snapshotQuad = null; }
         }
 
         private void Update()
         {
-            if (Input.GetKeyDown(toggleKey)) Toggle();
+            bool backPressed = Input.GetKeyDown(toggleKey) || Input.GetKeyDown(KeyCode.Escape);
+            if (!backPressed) return;
+
+            if (!IsPaused)
+            {
+                OpenMenu();
+                return;
+            }
+
+            if (IsBusy) return;
+
+            if (uiBuilder != null && uiBuilder.IsConfirmDialogOpen)
+            {
+                uiBuilder.CloseConfirmDialog();
+                return;
+            }
+
+            if (uiBuilder != null && uiBuilder.IsSubMenuOpen)
+            {
+                NavigateBackFromSubMenu();
+                return;
+            }
+
+            CloseMenu();
         }
 
         public void Toggle()
         {
             if (IsPaused) CloseMenu();
-            else          OpenMenu();
+            else OpenMenu();
+        }
+
+        public void ResumeGame()
+        {
+            if (!IsPaused || IsBusy) return;
+            onBeforeResume?.Invoke();
+            CloseMenu();
+        }
+
+        public void OpenSettingsSubMenu()
+        {
+            if (!IsPaused || IsBusy) return;
+            if (uiBuilder != null && uiBuilder.IsSubMenuOpen) return;
+
+            if (_subMenuRoutine != null) StopCoroutine(_subMenuRoutine);
+            _subMenuRoutine = StartCoroutine(OpenSettingsSubMenuRoutine());
+        }
+
+        public void NavigateBackFromSubMenu()
+        {
+            if (!IsPaused || IsBusy) return;
+            if (uiBuilder == null || !uiBuilder.IsSubMenuOpen) return;
+
+            if (_subMenuRoutine != null) StopCoroutine(_subMenuRoutine);
+            _subMenuRoutine = StartCoroutine(CloseSettingsSubMenuRoutine());
+        }
+
+        private IEnumerator OpenSettingsSubMenuRoutine()
+        {
+            _isTransitioning = true;
+            if (uiBuilder != null) uiBuilder.SetInteractable(false);
+
+            bool slideDone = uiBuilder == null;
+            bool rotDone = trainMover == null;
+
+            if (uiBuilder != null)
+                StartCoroutine(RunAndFlag(uiBuilder.SlideToSubMenu(), () => slideDone = true));
+
+            if (trainMover != null)
+                StartCoroutine(RunAndFlag(trainMover.RotateToSubMenu(), () => rotDone = true));
+
+            float maxWait = Mathf.Max(
+                uiBuilder != null ? uiBuilder.SubMenuSlideDuration : 0f,
+                trainMover != null ? trainMover.SubMenuRotateDuration : 0f) + 1.5f;
+            float elapsed = 0f;
+
+            while ((!slideDone || !rotDone) && elapsed < maxWait)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            if (uiBuilder != null) uiBuilder.SetInteractable(true);
+            _isTransitioning = false;
+            _subMenuRoutine = null;
+        }
+
+        private IEnumerator CloseSettingsSubMenuRoutine()
+        {
+            _isTransitioning = true;
+            if (uiBuilder != null) uiBuilder.SetInteractable(false);
+
+            bool slideDone = uiBuilder == null;
+            bool rotDone = trainMover == null;
+
+            if (uiBuilder != null)
+                StartCoroutine(RunAndFlag(uiBuilder.SlideBackFromSubMenu(), () => slideDone = true));
+
+            if (trainMover != null)
+                StartCoroutine(RunAndFlag(trainMover.RotateBackFromSubMenu(), () => rotDone = true));
+
+            float maxWait = Mathf.Max(
+                uiBuilder != null ? uiBuilder.SubMenuSlideDuration : 0f,
+                trainMover != null ? trainMover.SubMenuRotateDuration : 0f) + 1.5f;
+            float elapsed = 0f;
+
+            while ((!slideDone || !rotDone) && elapsed < maxWait)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            if (uiBuilder != null) uiBuilder.SetInteractable(true);
+            _isTransitioning = false;
+            _subMenuRoutine = null;
         }
 
         public void OpenMenu()
         {
-            if (IsPaused || _isClosing) return;
+            if (IsPaused || _isClosing || _isOpening) return;
 
             var nav = MetroNavigator.Instance;
             if (nav != null && nav.IsFullMapOpen) return;
 
             IsPaused = true;
+            _isOpening = true;
 
             if (manageCursorDuringPause) ApplyPauseCursor();
             HideHudForPause();
@@ -117,9 +235,12 @@ namespace PauseMenu
         {
             if (!IsPaused || _isClosing) return;
             IsPaused = false;
+            _isOpening = false;
+            _isTransitioning = false;
             _isClosing = true;
 
             if (_openRoutine != null) { StopCoroutine(_openRoutine); _openRoutine = null; }
+            if (_subMenuRoutine != null) { StopCoroutine(_subMenuRoutine); _subMenuRoutine = null; }
             StopAllCoroutines();
 
             if (uiBuilder != null) uiBuilder.CancelRunningAnimations();
@@ -130,13 +251,14 @@ namespace PauseMenu
         private IEnumerator OpenSequence()
         {
             if (trainMover != null) yield return trainMover.PlayTrainRide();
-            if (uiBuilder != null)  yield return uiBuilder.RevealFan();
+            if (uiBuilder != null) yield return uiBuilder.RevealFan();
+            _isOpening = false;
             _openRoutine = null;
         }
 
         private IEnumerator CloseSequence()
         {
-            // 1. Заглушки пунктов меню падают вниз.
+            // 1. Заглушки пунктов меню падают вниз (как реализовано сейчас).
             bool uiDone = uiBuilder == null;
             if (uiBuilder != null)
                 StartCoroutine(RunAndFlag(uiBuilder.FallDownAll(), () => uiDone = true));
@@ -152,10 +274,9 @@ namespace PauseMenu
             if (trainMover != null)
                 yield return trainMover.DriveAway();
 
-            // 3. Всё скрываем одним махом (снапшот-квад деактивируется вместе с pauseMenuRoot,
-            //    никакого fade — иначе сквозь прозрачный квад просвечивает игровой UI).
+            // 3. Всё скрываем одним махом.
             if (trainMover != null) trainMover.ResetTrain();
-            if (uiBuilder != null)  uiBuilder.HideAll();
+            if (uiBuilder != null) uiBuilder.HideAll();
 
             pauseMenuRoot.SetActive(false);
             if (MenuCameraIsSeparate) menuCamera.gameObject.SetActive(false);
@@ -175,7 +296,7 @@ namespace PauseMenu
             _closeRoutine = null;
         }
 
-        private IEnumerator RunAndFlag(IEnumerator routine, System.Action onDone)
+        private IEnumerator RunAndFlag(IEnumerator routine, Action onDone)
         {
             yield return StartCoroutine(routine);
             onDone?.Invoke();
@@ -188,10 +309,10 @@ namespace PauseMenu
             if (!hideHudDuringPause) return;
             if (TrainHUD.Instance == null) return;
 
-            _savedDotVisible   = TrainHUD.Instance.IsDotVisible;
-            _savedMenuVisible  = TrainHUD.Instance.IsMenuVisible;
+            _savedDotVisible = TrainHUD.Instance.IsDotVisible;
+            _savedMenuVisible = TrainHUD.Instance.IsMenuVisible;
             _savedHotkeyActive = TrainHUD.Instance.HotkeyEnabled;
-            _hudStateSaved     = true;
+            _hudStateSaved = true;
 
             TrainHUD.Instance.SetHotkeyActive(false);
             TrainHUD.Instance.HideAll();
@@ -214,16 +335,16 @@ namespace PauseMenu
         private void ApplyPauseCursor()
         {
             _savedCursorLockMode = Cursor.lockState;
-            _savedCursorVisible  = Cursor.visible;
+            _savedCursorVisible = Cursor.visible;
 
             Cursor.lockState = CursorLockMode.None;
-            Cursor.visible   = true;
+            Cursor.visible = true;
         }
 
         private void RestoreCursorAfterPause()
         {
             Cursor.lockState = _savedCursorLockMode;
-            Cursor.visible   = _savedCursorVisible;
+            Cursor.visible = _savedCursorVisible;
         }
 
         // ---------- Active gameplay camera lookup ----------
@@ -343,12 +464,12 @@ namespace PauseMenu
             if (cam.orthographic)
             {
                 height = cam.orthographicSize * 2f;
-                width  = height * cam.aspect;
+                width = height * cam.aspect;
             }
             else
             {
                 height = 2f * dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
-                width  = height * cam.aspect;
+                width = height * cam.aspect;
             }
 
             t.localScale = new Vector3(width * 1.05f, height * 1.05f, 1f);

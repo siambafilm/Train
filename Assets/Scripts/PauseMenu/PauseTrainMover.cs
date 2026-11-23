@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PauseMenu
@@ -15,6 +16,15 @@ namespace PauseMenu
         [Header("Path (World Space)")]
         [SerializeField] private Transform startPoint;
         [SerializeField] private Transform stopPoint;
+
+        [Header("SubMenu Pivot Rotation")]
+        [Tooltip("Неподвижная точка вращения (пивот), вокруг которой поворачиваются поезд и рельсы при входе в настройки.")]
+        [SerializeField] private Transform endPoint;
+        [Tooltip("Угол поворота конструкции (Поезд + Рельсы) вокруг endPoint при переходе в подменю.")]
+        [SerializeField] private float rotationAngle = 90f;
+        [SerializeField] private Vector3 rotationAxis = Vector3.up;
+        [SerializeField] private float subMenuRotateDuration = 0.55f;
+        [SerializeField] private AnimationCurve subMenuRotateCurve = AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
 
         [Header("Movement")]
         [SerializeField] private float baseSpeed = 25f;
@@ -44,10 +54,22 @@ namespace PauseMenu
         private GameObject _trainInstance;
         private GameObject _railsInstance;
 
+        private struct TargetSnapshot
+        {
+            public Transform transform;
+            public Vector3 position;
+            public Quaternion rotation;
+        }
+
+        private readonly List<TargetSnapshot> _pivotSnapshots = new List<TargetSnapshot>();
+        private float _currentPivotAngle;
+
+        public float SubMenuRotateDuration => Mathf.Max(0.01f, subMenuRotateDuration);
+
         // ---------- Fall Down (legacy, не используется новым CloseSequence) ----------
         public IEnumerator FallDown()
         {
-            var targets = new System.Collections.Generic.List<Transform>(2);
+            var targets = new List<Transform>(2);
             if (_trainInstance != null) targets.Add(_trainInstance.transform);
             if (_railsInstance != null) targets.Add(_railsInstance.transform);
             if (targets.Count == 0) yield break;
@@ -84,12 +106,7 @@ namespace PauseMenu
             }
         }
 
-                // ---------- Drive Away (train leaves backward along start→stop) ----------
-        /// <summary>
-        /// Едет поездом НАЗАД вдоль направления startPoint → stopPoint (то есть от stop к start
-        /// и дальше за startPoint), пока не проедет driveAwayDistance (гарантированно уходит из кадра).
-        /// Рельсы, если не включён hideRailsOnDriveAway, остаются на месте.
-        /// </summary>
+        // ---------- Drive Away (train leaves backward along start→stop) ----------
         public IEnumerator DriveAway()
         {
             if (_trainInstance == null) yield break;
@@ -132,8 +149,97 @@ namespace PauseMenu
             }
         }
 
+        // ---------- SubMenu Pivot Rotation around endPoint ----------
+        public IEnumerator RotateToSubMenu()
+        {
+            yield return RotateAroundEndPoint(fromAngle: 0f, toAngle: rotationAngle);
+        }
+
+        public IEnumerator RotateBackFromSubMenu()
+        {
+            float startAngle = Mathf.Approximately(_currentPivotAngle, 0f) ? rotationAngle : _currentPivotAngle;
+            yield return RotateAroundEndPoint(fromAngle: startAngle, toAngle: 0f);
+        }
+
+        private IEnumerator RotateAroundEndPoint(float fromAngle, float toAngle)
+        {
+            Transform pivot = endPoint != null ? endPoint : stopPoint;
+            if (pivot == null)
+            {
+                Debug.LogWarning("[PauseTrainMover] Не назначен endPoint (и stopPoint) для поворота поезда и рельс.");
+                yield break;
+            }
+
+            CapturePivotBaseTransforms();
+            if (_pivotSnapshots.Count == 0) yield break;
+
+            Vector3 pivotPos = pivot.position;
+            Vector3 axis = rotationAxis.sqrMagnitude > 0.0001f ? rotationAxis.normalized : Vector3.up;
+
+            AnimationCurve curve = (subMenuRotateCurve == null || subMenuRotateCurve.length == 0)
+                ? AnimationCurve.EaseInOut(0f, 0f, 1f, 1f)
+                : subMenuRotateCurve;
+
+            float dur = Mathf.Max(0.0001f, subMenuRotateDuration);
+            float elapsed = 0f;
+
+            while (elapsed < dur)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / dur);
+                float e = curve.Evaluate(t);
+                float angle = Mathf.LerpUnclamped(fromAngle, toAngle, e);
+
+                ApplyAngleFromSnapshot(pivotPos, axis, angle);
+                yield return null;
+            }
+
+            ApplyAngleFromSnapshot(pivotPos, axis, toAngle);
+        }
+
+        private void CapturePivotBaseTransforms()
+        {
+            _pivotSnapshots.Clear();
+
+            if (_trainInstance != null)
+            {
+                _pivotSnapshots.Add(new TargetSnapshot
+                {
+                    transform = _trainInstance.transform,
+                    position = _trainInstance.transform.position,
+                    rotation = _trainInstance.transform.rotation
+                });
+            }
+
+            if (_railsInstance != null && _railsInstance.activeSelf)
+            {
+                _pivotSnapshots.Add(new TargetSnapshot
+                {
+                    transform = _railsInstance.transform,
+                    position = _railsInstance.transform.position,
+                    rotation = _railsInstance.transform.rotation
+                });
+            }
+        }
+
+        private void ApplyAngleFromSnapshot(Vector3 pivotPos, Vector3 axis, float angle)
+        {
+            for (int i = 0; i < _pivotSnapshots.Count; i++)
+            {
+                var snap = _pivotSnapshots[i];
+                if (snap.transform == null) continue;
+
+                snap.transform.SetPositionAndRotation(snap.position, snap.rotation);
+                snap.transform.RotateAround(pivotPos, axis, angle);
+            }
+            _currentPivotAngle = angle;
+        }
+
         public void ResetTrain()
         {
+            _pivotSnapshots.Clear();
+            _currentPivotAngle = 0f;
+
             if (_trainInstance != null) Destroy(_trainInstance);
             if (_railsInstance != null) Destroy(_railsInstance);
             _trainInstance = null;
@@ -148,6 +254,7 @@ namespace PauseMenu
                 yield break;
             }
 
+            ResetTrain();
             SpawnRails();
             SpawnTrain();
 
@@ -183,6 +290,7 @@ namespace PauseMenu
             }
 
             _trainInstance.transform.position = b;
+            _currentPivotAngle = 0f;
         }
 
         private void SpawnRails()
