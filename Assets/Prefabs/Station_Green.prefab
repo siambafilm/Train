@@ -55,5 +55,34 @@ PrefabInstance:
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: b4c23d3bd4456bf45884063d107ff292, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1197815792541673836}
   m_SourcePrefab: {fileID: 100100000, guid: b4c23d3bd4456bf45884063d107ff292, type: 3}
+--- !u!1 &630189133675667951 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 919132149155446097, guid: b4c23d3bd4456bf45884063d107ff292, type: 3}
+  m_PrefabInstance: {fileID: 324127766398213310}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1197815792541673836
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 630189133675667951}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fdf79f5fb38987d4eb9fa6aea0d97b31, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::StationOpposingTrainSpawner
+  opposingTrainPrefab: {fileID: 139796694249393070, guid: 6630f879f3b466e4e8f20e521ffc43f7, type: 3}
+  spawnParent: {fileID: 0}
+  stationReferencePoint: {fileID: 0}
+  triggerDistanceToStation: 80
+  retriggerCooldownSeconds: 180
+  spawnMarkersBackCount: 6
+  preferMarkersReverseChain: 1
+  arrivalRandomAmplitudeSeconds: 15
+  logVerbose: 1
