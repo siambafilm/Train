@@ -2592,7 +2592,7 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 630189133675667951}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: fdf79f5fb38987d4eb9fa6aea0d97b31, type: 3}
   m_Name: 
@@ -2604,5 +2604,5 @@ MonoBehaviour:
   retriggerCooldownSeconds: 180
   spawnMarkersBackCount: 6
   preferMarkersReverseChain: 1
-  arrivalRandomAmplitudeSeconds: 15
+  arrivalRandomAmplitudeSeconds: 2
   logVerbose: 1
