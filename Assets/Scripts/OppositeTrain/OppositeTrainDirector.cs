@@ -43,6 +43,12 @@ public class OppositeTrainDirector : MonoBehaviour
     [Tooltip("Максимальная дистанция спавна от станции (м).")]
     [Min(10f)] public float maxSpawnDistance = 400f;
 
+    [Header("Arrival")]
+    [Tooltip("Насколько поезд проезжает дальше середины станции (в % от половины длины станции вдоль пути). " +
+             "0% = ровно середина (текущее поведение), 50% = четверть пути от середины к концу, 100% = край станции.")]
+    [Range(0f, 100f)]
+    public float arrivalOvershootPercent = 0f;
+
     [Header("Timing")]
     [Tooltip("Диапазон случайного смещения прибытия обратного поезда относительно игрока (сек).")]
     public Vector2 arrivalOffsetRange = new Vector2(-15f, 15f);
@@ -194,6 +200,31 @@ public class OppositeTrainDirector : MonoBehaviour
         return lineRoot.TransformPoint(localPos);
     }
 
+    private static float EstimateStationHalfLengthAlongTrack(
+        Transform lineRoot, string lineId, StationData st, Vector3 trackForward)
+    {
+        if (lineRoot == null || string.IsNullOrEmpty(lineId) || st == null || string.IsNullOrEmpty(st.id))
+            return 0f;
+
+        Transform stObj = lineRoot.Find($"Station_{lineId}_{st.id}");
+        if (stObj == null) return 0f;
+
+        var renderers = stObj.GetComponentsInChildren<Renderer>(true);
+        if (renderers == null || renderers.Length == 0) return 0f;
+
+        Bounds b = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            if (renderers[i] != null) b.Encapsulate(renderers[i].bounds);
+
+        Vector3 fwd = new Vector3(trackForward.x, 0f, trackForward.z);
+        if (fwd.sqrMagnitude < 0.0001f) fwd = Vector3.forward;
+        fwd.Normalize();
+
+        Vector3 ext = b.extents;
+        // Проекция полуразмера AABB на направление пути
+        return Mathf.Abs(ext.x * fwd.x) + Mathf.Abs(ext.z * fwd.z);
+    }
+
     private void OnDestroy()
     {
         StopAllCoroutines();
@@ -228,6 +259,7 @@ public class OppositeTrainDirector : MonoBehaviour
             return;
         }
         var cumArc = ComputeCumulativeArc(positions);
+        float totalTrackArc = cumArc[cumArc.Length - 1];
 
         // Ищем ближайшую проекцию станции на путь MarkersReverse без фатального отказа
         float stationArc = FindNearestArc(positions, cumArc, stationXZ, out float nearestDist);
@@ -235,6 +267,23 @@ public class OppositeTrainDirector : MonoBehaviour
         {
             LogVerbose($"'{line.id}': ближайший обратный маркер к '{station.id}' на дистанции {nearestDist:F1} м.");
         }
+
+        // === Доёзд за середину станции ===
+        float arrivalArc = stationArc;
+        if (arrivalOvershootPercent > 0.0001f)
+        {
+            SamplePositionAtArc(positions, cumArc, stationArc, out Vector3 trackFwd);
+            float halfLen = EstimateStationHalfLengthAlongTrack(
+                lineRoot.transform, line.id, station, trackFwd);
+            float overshootMeters = halfLen * (arrivalOvershootPercent / 100f);
+            // не даём уехать за конец цепочки маркеров
+            arrivalArc = Mathf.Min(stationArc + overshootMeters, totalTrackArc - 0.5f);
+
+            if (logVerbose)
+                LogVerbose($"Станция '{station.name}': halfLen={halfLen:F1}м, " +
+                           $"overshoot={overshootMeters:F1}м, arrivalArc={arrivalArc:F1} (center={stationArc:F1})");
+        }
+        // ==================================
 
         float offMin = Mathf.Min(arrivalOffsetRange.x, arrivalOffsetRange.y);
         float offMax = Mathf.Max(arrivalOffsetRange.x, arrivalOffsetRange.y);
@@ -244,15 +293,15 @@ public class OppositeTrainDirector : MonoBehaviour
         float spawnDist = approachSpeed * targetArrival;
         if (spawnDist < minSpawnDistance) spawnDist = minSpawnDistance;
         if (spawnDist > maxSpawnDistance) spawnDist = maxSpawnDistance;
-        if (spawnDist > stationArc) spawnDist = stationArc;
+        if (spawnDist > arrivalArc) spawnDist = arrivalArc;
 
         if (spawnDist < 0.1f)
         {
-            LogWarning($"'{line.id}': слишком мало места для спавна у станции '{station.id}' (stationArc={stationArc:F1} м).");
+            LogWarning($"'{line.id}': слишком мало места для спавна у станции '{station.id}' (arrivalArc={arrivalArc:F1} м).");
             return;
         }
 
-        float spawnArc = stationArc - spawnDist;
+        float spawnArc = arrivalArc - spawnDist;
         float actualApproachTime = spawnDist / approachSpeed;
         float waitTime = Mathf.Max(0f, targetArrival - actualApproachTime);
 
@@ -270,7 +319,7 @@ public class OppositeTrainDirector : MonoBehaviour
         _activeTrains.Add(trainGo);
 
         StartCoroutine(RunOppositeTrainLifecycle(
-            trainGo, positions, cumArc, spawnArc, stationArc, waitTime, station));
+            trainGo, positions, cumArc, spawnArc, arrivalArc, waitTime, station));
     }
 
     private IEnumerator RunOppositeTrainLifecycle(
@@ -278,7 +327,7 @@ public class OppositeTrainDirector : MonoBehaviour
         List<Vector3> positions,
         float[] cumArc,
         float spawnArc,
-        float stationArc,
+        float arrivalArc,
         float waitBeforeApproach,
         StationData station)
     {
@@ -300,9 +349,9 @@ public class OppositeTrainDirector : MonoBehaviour
 
         if (trainGo == null) yield break;
 
-        while (trainGo != null && currentArc < stationArc - 0.05f)
+        while (trainGo != null && currentArc < arrivalArc - 0.05f)
         {
-            float remaining = Mathf.Max(0f, stationArc - currentArc);
+            float remaining = Mathf.Max(0f, arrivalArc - currentArc);
             float brakingDist = (speed * speed) / (2f * Mathf.Max(0.1f, departureAcceleration));
 
             float desiredSpeed = approachSpeed;
@@ -326,7 +375,7 @@ public class OppositeTrainDirector : MonoBehaviour
 
         if (trainGo == null) yield break;
 
-        currentArc = stationArc;
+        currentArc = arrivalArc;
         speed = 0f;
         MoveTrainToArc(trainGo, positions, cumArc, currentArc);
 
