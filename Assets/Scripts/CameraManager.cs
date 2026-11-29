@@ -1,4 +1,5 @@
 using UnityEngine;
+using PauseMenu;
 
 public class CameraManager : MonoBehaviour
 {
@@ -34,9 +35,11 @@ public class CameraManager : MonoBehaviour
 
     void Update()
     {
-        // НОВОЕ: пока открыта большая карта навигатора — не переключаем камеру
         var nav = MetroNavigator.Instance;
         if (nav != null && nav.IsFullMapOpen) return;
+
+        var pause = PauseMenuController.Instance;
+        if (pause != null && (pause.IsPaused || pause.IsBusy)) return;
 
         if (Input.GetKeyDown(toggleKey) && !lockedToFirstPerson)
         {
@@ -46,18 +49,12 @@ public class CameraManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Если в инспекторе не назначена камера от первого лица — подхватываем активную камеру сцены
-    /// (обычно это MainCamera). Вызывается один раз в Awake.
-    /// </summary>
     private void ResolveFirstPersonCamera()
     {
         if (firstPersonCamera != null) return;
 
         Camera activeCam = Camera.main;
 
-        // Camera.main ищет только объекты с тегом "MainCamera".
-        // Если её нет — берём первую попавшуюся активную камеру в сцене.
         if (activeCam == null)
         {
             Camera[] allCams = FindObjectsOfType<Camera>();
@@ -81,7 +78,6 @@ public class CameraManager : MonoBehaviour
             Debug.LogWarning("[CameraManager] firstPersonCamera не задана, и в сцене не найдено ни одной активной камеры!");
         }
 
-        // Защита от случая, когда обе ссылки указывают на один и тот же GameObject
         if (firstPersonCamera != null && firstPersonCamera == thirdPersonCamera)
         {
             Debug.LogWarning($"[CameraManager] firstPersonCamera и thirdPersonCamera ссылаются на один объект ('{firstPersonCamera.name}'). " +
@@ -89,9 +85,6 @@ public class CameraManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Вызывается из TrainTrackMarker.OnTriggerEnter, когда поезд проезжает маркер.
-    /// </summary>
     public void OnMarkerPassed(TrainTrackMarker marker)
     {
         if (marker == null) return;
@@ -125,9 +118,11 @@ public class CameraManager : MonoBehaviour
         if (thirdPersonCamera != null && thirdPersonCamera != firstPersonCamera)
             thirdPersonCamera.SetActive(!isFirstPerson);
 
-        // НОВОЕ: если открыта карта — не перебиваем курсор
         var nav = MetroNavigator.Instance;
         if (nav != null && nav.IsFullMapOpen) return;
+
+        var pause = PauseMenuController.Instance;
+        if (pause != null && (pause.IsPaused || pause.IsBusy)) return;
 
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
