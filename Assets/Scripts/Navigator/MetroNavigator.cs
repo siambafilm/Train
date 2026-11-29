@@ -64,6 +64,27 @@ public class MetroNavigator : MonoBehaviour
     [SerializeField, Tooltip("Скорость прокрутки тикера для анонса, px/сек")]
     private float announceTickerSpeed = 400f;
 
+    [Header("Подписи станций")]
+    [SerializeField] private bool showStationLabels = true;
+    [SerializeField] private int miniLabelFontSize = 15;
+    [SerializeField] private int fullLabelFontSize = 16;
+    [SerializeField] private Vector2 stationLabelOffset = new(14f, 6f);
+    [SerializeField] private Color miniLabelColor = new(0.95f, 0.97f, 1f, 0.95f);
+    [SerializeField] private Color fullLabelColor = new(0.95f, 0.97f, 1f, 1f);
+    [SerializeField] private Color fullLabelBgColor = new(0.04f, 0.06f, 0.10f, 0.78f);
+
+    private struct StationLabelEntry
+    {
+        public StationData station;
+        public LineData line;
+        public RectTransform rect;
+        public Text text;
+        public Image bg;
+    }
+
+    private readonly List<StationLabelEntry> miniLabels = new();
+    private readonly List<StationLabelEntry> fullLabels = new();
+
     // состояние анонсера
     private StationData _lastAnnouncedStation;
     private float _lastAnnounceTime = -999f;
@@ -144,6 +165,7 @@ public class MetroNavigator : MonoBehaviour
         if (data == null) return;
 
         UpdatePlayerTriangle();
+        UpdateStationLabelsTransform();
 
         // Видимость мини-карты: скрыта в паузе, при открытой большой карте и во время переходов.
         bool paused = IsGamePaused();
@@ -232,6 +254,8 @@ public class MetroNavigator : MonoBehaviour
 
         BuildMini();
         BuildFull();
+        BuildStationLabels();
+        RefreshStationLabels();
     }
 
     private void BuildMini()
@@ -418,6 +442,8 @@ public class MetroNavigator : MonoBehaviour
         fullFitScale = ComputeFitScale(GetFullFrameWidth() * fullFitPadding, GetFullFrameHeight() * fullFitPadding);
 
         if (!isFullOpen && !isTransitioning) UpdateMiniTransform();
+
+        RefreshStationLabels();
     }
 
     private float ComputeFitScale(float w, float h)
@@ -866,5 +892,198 @@ public class MetroNavigator : MonoBehaviour
             : string.Format(stationAnnounceFormat, stName);
 
         NewsTicker.Show(msg, 1, announceTickerSpeed);
+    }
+
+    private void BuildStationLabels()
+    {
+        ClearStationLabels(miniLabels);
+        ClearStationLabels(fullLabels);
+
+        if (!showStationLabels || data?.lines == null) return;
+
+        Font font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+
+        foreach (var line in data.lines)
+        {
+            if (line?.stations == null) continue;
+
+            foreach (var st in line.stations)
+            {
+                if (st?.pos == null || st.pos.Length < 2) continue;
+
+                string fullName = string.IsNullOrWhiteSpace(st.name) ? st.id : st.name.Trim();
+                if (string.IsNullOrEmpty(fullName)) continue;
+
+                string firstLetter = GetFirstLetter(fullName);
+
+                miniLabels.Add(CreateSingleLabel(
+                    $"MiniLabel_{st.id ?? fullName}",
+                    miniContentRoot,
+                    font,
+                    firstLetter,
+                    miniLabelFontSize,
+                    miniLabelColor,
+                    Color.clear,
+                    st,
+                    line
+                ));
+
+                fullLabels.Add(CreateSingleLabel(
+                    $"FullLabel_{st.id ?? fullName}",
+                    fullContentRoot,
+                    font,
+                    fullName,
+                    fullLabelFontSize,
+                    fullLabelColor,
+                    fullLabelBgColor,
+                    st,
+                    line
+                ));
+            }
+        }
+    }
+
+    private StationLabelEntry CreateSingleLabel(
+        string objName,
+        Transform parent,
+        Font font,
+        string labelText,
+        int fontSize,
+        Color textColor,
+        Color bgColor,
+        StationData station,
+        LineData line)
+    {
+        var rt = NewRect(objName, parent);
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0f, 0.5f);
+        rt.anchoredPosition = new Vector2(station.pos[0], station.pos[1]) + stationLabelOffset;
+
+        Image bg = null;
+        if (bgColor.a > 0.001f)
+        {
+            bg = rt.gameObject.AddComponent<Image>();
+            bg.color = bgColor;
+            bg.raycastTarget = false;
+        }
+
+        var textRT = NewRect("Text", rt);
+        textRT.anchorMin = textRT.anchorMax = new Vector2(0f, 0.5f);
+        textRT.pivot = new Vector2(0f, 0.5f);
+        textRT.anchoredPosition = new Vector2(bg != null ? 5f : 0f, 0f);
+
+        var txt = textRT.gameObject.AddComponent<Text>();
+        txt.font = font;
+        txt.fontSize = fontSize;
+        txt.fontStyle = FontStyle.Bold;
+        txt.color = textColor;
+        txt.text = labelText;
+        txt.horizontalOverflow = HorizontalWrapMode.Overflow;
+        txt.verticalOverflow = VerticalWrapMode.Overflow;
+        txt.raycastTarget = false;
+
+        // Подгоняем размер контейнера под текст
+        float preferredW = txt.preferredWidth + (bg != null ? 10f : 0f);
+        float preferredH = txt.preferredHeight + (bg != null ? 4f : 0f);
+        rt.sizeDelta = new Vector2(preferredW, preferredH);
+        textRT.sizeDelta = new Vector2(txt.preferredWidth, txt.preferredHeight);
+
+        var outline = textRT.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+        outline.effectDistance = new Vector2(1f, -1f);
+
+        return new StationLabelEntry
+        {
+            station = station,
+            line = line,
+            rect = rt,
+            text = txt,
+            bg = bg
+        };
+    }
+
+    private void RefreshStationLabels()
+    {
+        string activeId = lineSwitcher != null ? lineSwitcher.CurrentLineId : null;
+
+        ApplyLineStyleToLabels(miniLabels, activeId, miniLabelColor, false);
+        ApplyLineStyleToLabels(fullLabels, activeId, fullLabelColor, true);
+    }
+
+    private void ApplyLineStyleToLabels(
+        List<StationLabelEntry> list,
+        string activeLineId,
+        Color baseColor,
+        bool isFull)
+    {
+        foreach (var entry in list)
+        {
+            if (entry.text == null) continue;
+            bool isActive = string.IsNullOrEmpty(activeLineId) || entry.line?.id == activeLineId;
+
+            Color c = baseColor;
+            c.a *= isActive ? 1f : (isFull ? 0.55f : 0.45f);
+            entry.text.color = c;
+
+            if (entry.bg != null)
+            {
+                Color b = fullLabelBgColor;
+                b.a *= isActive ? 1f : 0.5f;
+                entry.bg.color = b;
+            }
+        }
+    }
+
+    private void UpdateStationLabelsTransform()
+    {
+        if (!showStationLabels) return;
+
+        // На мини-карте Content вращается на -angle, поэтому компенсируем поворот,
+        // чтобы буквы не переворачивались вверх ногами.
+        float miniContentScale = (miniContentRoot != null && Mathf.Abs(miniContentRoot.localScale.x) > 0.0001f)
+            ? miniContentRoot.localScale.x
+            : 1f;
+        float miniAngle = miniContentRoot != null ? -miniContentRoot.localEulerAngles.z : 0f;
+        Quaternion uprightRot = Quaternion.Euler(0f, 0f, miniAngle);
+
+        foreach (var entry in miniLabels)
+        {
+            if (entry.rect == null) continue;
+            entry.rect.localRotation = uprightRot;
+            // Держим размер буквы читаемым независимо от зума мини-карты
+            entry.rect.localScale = Vector3.one / miniContentScale;
+        }
+
+        // На большой карте делаем лёгкую компенсацию зума, чтобы названия не становились гигантскими
+        float fullContentScale = (fullContentRoot != null && Mathf.Abs(fullContentRoot.localScale.x) > 0.0001f)
+            ? fullContentRoot.localScale.x
+            : 1f;
+        float compScale = 1f / Mathf.Pow(fullContentScale, 0.55f);
+
+        foreach (var entry in fullLabels)
+        {
+            if (entry.rect == null) continue;
+            entry.rect.localScale = Vector3.one * compScale;
+        }
+    }
+
+    private static void ClearStationLabels(List<StationLabelEntry> list)
+    {
+        foreach (var entry in list)
+        {
+            if (entry.rect != null)
+                Destroy(entry.rect.gameObject);
+        }
+        list.Clear();
+    }
+
+    private static string GetFirstLetter(string value)
+    {
+        foreach (char ch in value)
+        {
+            if (char.IsLetterOrDigit(ch))
+                return char.ToUpperInvariant(ch).ToString();
+        }
+        return value.Substring(0, 1).ToUpperInvariant();
     }
 }
