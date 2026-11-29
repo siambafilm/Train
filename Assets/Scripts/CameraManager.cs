@@ -15,6 +15,15 @@ public class CameraManager : MonoBehaviour
     private bool isFirstPerson = true;
     private bool lockedToFirstPerson = false;
     private bool viewBeforeLock = true; // какой вид был ДО входа в FirstPersonOnly-зону
+    private bool _isPausedByMenu = false;
+
+    public GameObject FirstPersonCameraObject => firstPersonCamera;
+    public GameObject ThirdPersonCameraObject => thirdPersonCamera;
+
+    public GameObject ActiveCameraObject =>
+        isFirstPerson
+            ? firstPersonCamera
+            : (thirdPersonCamera != null ? thirdPersonCamera : firstPersonCamera);
 
     void Awake()
     {
@@ -30,7 +39,7 @@ public class CameraManager : MonoBehaviour
 
     void Start()
     {
-        ApplyView();
+        ApplyView(forceUnlockCursor: false);
     }
 
     void Update()
@@ -39,49 +48,92 @@ public class CameraManager : MonoBehaviour
         if (nav != null && nav.IsFullMapOpen) return;
 
         var pause = PauseMenuController.Instance;
-        if (pause != null && (pause.IsPaused || pause.IsBusy)) return;
+        if (_isPausedByMenu || (pause != null && (pause.IsPaused || pause.IsBusy))) return;
 
         if (Input.GetKeyDown(toggleKey) && !lockedToFirstPerson)
         {
             isFirstPerson = !isFirstPerson;
-            ApplyView();
+            ApplyView(forceUnlockCursor: false);
             Debug.Log($"[CameraManager] Вид: {(isFirstPerson ? "1-е лицо" : "3-е лицо")}");
         }
     }
 
-    private void ResolveFirstPersonCamera()
+    public void ResolveFirstPersonCamera()
     {
         if (firstPersonCamera != null) return;
 
-        Camera activeCam = Camera.main;
-
-        if (activeCam == null)
+        GameObject taggedMain = FindValidMainCameraByTag();
+        if (taggedMain != null)
         {
-            Camera[] allCams = FindObjectsOfType<Camera>();
-            foreach (var cam in allCams)
-            {
-                if (cam != null && cam.isActiveAndEnabled)
-                {
-                    activeCam = cam;
-                    break;
-                }
-            }
+            firstPersonCamera = taggedMain;
+            Debug.Log($"[CameraManager] firstPersonCamera найдена по тегу MainCamera: '{taggedMain.name}'.");
         }
-
-        if (activeCam != null)
+        else if (Camera.main != null && IsValidGameplayCameraObject(Camera.main.gameObject))
         {
-            firstPersonCamera = activeCam.gameObject;
-            Debug.Log($"[CameraManager] firstPersonCamera не задана — использую активную камеру '{activeCam.name}'.");
+            firstPersonCamera = Camera.main.gameObject;
+            Debug.Log($"[CameraManager] firstPersonCamera найдена через Camera.main: '{firstPersonCamera.name}'.");
         }
         else
         {
-            Debug.LogWarning("[CameraManager] firstPersonCamera не задана, и в сцене не найдено ни одной активной камеры!");
+            Debug.LogWarning("[CameraManager] Не найден объект с тегом 'MainCamera' для firstPersonCamera!");
         }
 
         if (firstPersonCamera != null && firstPersonCamera == thirdPersonCamera)
         {
             Debug.LogWarning($"[CameraManager] firstPersonCamera и thirdPersonCamera ссылаются на один объект ('{firstPersonCamera.name}'). " +
                              "Камера будет выключаться при переключении на вид от третьего лица.");
+        }
+    }
+
+    private GameObject FindValidMainCameraByTag()
+    {
+        try
+        {
+            GameObject taggedMain = GameObject.FindGameObjectWithTag("MainCamera");
+            if (taggedMain != null && IsValidGameplayCameraObject(taggedMain))
+                return taggedMain;
+        }
+        catch (UnityException)
+        {
+            // На случай если тег не зарегистрирован
+        }
+
+        return null;
+    }
+
+    private bool IsValidGameplayCameraObject(GameObject candidate)
+    {
+        if (candidate == null) return false;
+
+        var pause = PauseMenuController.Instance;
+        if (pause != null)
+        {
+            if (pause.MenuCamera != null && candidate == pause.MenuCamera.gameObject)
+                return false;
+
+            if (pause.PauseMenuRoot != null && candidate.transform.IsChildOf(pause.PauseMenuRoot.transform))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Вызывается из PauseMenuController: отключает/включает GameObject-ы игровых камер целиком.
+    /// </summary>
+    public void SetCamerasPaused(bool paused, bool ignorePauseFlagOnResume = false)
+    {
+        _isPausedByMenu = paused;
+
+        if (paused)
+        {
+            if (firstPersonCamera != null) firstPersonCamera.SetActive(false);
+            if (thirdPersonCamera != null && thirdPersonCamera != firstPersonCamera)
+                thirdPersonCamera.SetActive(false);
+        }
+        else
+        {
+            ApplyView(forceUnlockCursor: false, ignorePauseFlag: ignorePauseFlagOnResume);
         }
     }
 
@@ -97,7 +149,7 @@ public class CameraManager : MonoBehaviour
                 viewBeforeLock = isFirstPerson;
                 isFirstPerson = true;
                 lockedToFirstPerson = true;
-                ApplyView();
+                ApplyView(forceUnlockCursor: false);
                 Debug.Log($"[CameraManager] Маркер '{marker.name}' (FirstPersonOnly): 1-е лицо, переключение ЗАБЛОКИРОВАНО.");
                 break;
 
@@ -106,23 +158,40 @@ public class CameraManager : MonoBehaviour
 
                 lockedToFirstPerson = false;
                 isFirstPerson = viewBeforeLock;
-                ApplyView();
+                ApplyView(forceUnlockCursor: false);
                 Debug.Log($"[CameraManager] Маркер '{marker.name}' (Both): блок снят, вид восстановлен на {(isFirstPerson ? "1-е" : "3-е")} лицо.");
                 break;
         }
     }
 
-    private void ApplyView()
+    private void ApplyView(bool forceUnlockCursor = false, bool ignorePauseFlag = false)
     {
-        if (firstPersonCamera != null) firstPersonCamera.SetActive(isFirstPerson);
+        if (firstPersonCamera == null)
+            ResolveFirstPersonCamera();
+
+        var nav = MetroNavigator.Instance;
+        var pause = PauseMenuController.Instance;
+        bool isMenuPaused = !ignorePauseFlag && (_isPausedByMenu || (pause != null && pause.IsPaused));
+
+        if (isMenuPaused)
+        {
+            if (firstPersonCamera != null) firstPersonCamera.SetActive(false);
+            if (thirdPersonCamera != null && thirdPersonCamera != firstPersonCamera)
+                thirdPersonCamera.SetActive(false);
+            return;
+        }
+
+        if (firstPersonCamera != null)
+            firstPersonCamera.SetActive(isFirstPerson);
+
         if (thirdPersonCamera != null && thirdPersonCamera != firstPersonCamera)
             thirdPersonCamera.SetActive(!isFirstPerson);
 
-        var nav = MetroNavigator.Instance;
-        if (nav != null && nav.IsFullMapOpen) return;
-
-        var pause = PauseMenuController.Instance;
-        if (pause != null && (pause.IsPaused || pause.IsBusy)) return;
+        if (!forceUnlockCursor)
+        {
+            if (nav != null && nav.IsFullMapOpen) return;
+            if (pause != null && pause.IsBusy) return;
+        }
 
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;

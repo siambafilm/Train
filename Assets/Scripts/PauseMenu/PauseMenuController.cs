@@ -19,8 +19,8 @@ namespace PauseMenu
         [Tooltip("Вызывается перед снятием паузы (например, для запуска 3-секундного отсчета в игре).")]
         public UnityEngine.Events.UnityEvent onBeforeResume;
 
-        [Header("Gameplay camera (авто-поиск)")]
-        [SerializeField] private bool disableGameplayCameraWhilePaused = false;
+        [Header("Gameplay camera (через CameraManager / тег MainCamera)")]
+        [SerializeField] private bool disableGameplayCameraWhilePaused = true;
 
         [Header("Input")]
         [SerializeField] private KeyCode toggleKey = KeyCode.Escape;
@@ -40,6 +40,10 @@ namespace PauseMenu
         [Header("Cursor")]
         [SerializeField] private bool manageCursorDuringPause = true;
 
+        public GameObject PauseMenuRoot => pauseMenuRoot;
+        public Camera MenuCamera => menuCamera;
+        public bool DisableGameplayCameraWhilePaused => disableGameplayCameraWhilePaused;
+
         public bool IsPaused { get; private set; }
         public bool IsBusy => _isOpening || _isClosing || _isTransitioning;
 
@@ -54,7 +58,8 @@ namespace PauseMenu
         private GameObject _snapshotQuad;
         private Material _snapshotMaterial;
 
-        private Camera _pausedGameplayCamera;
+        private GameObject _pausedGameplayCameraObject;
+        private bool _cameraWasDisabledByPause;
 
         private bool _hudStateSaved;
         private bool _savedDotVisible;
@@ -119,6 +124,10 @@ namespace PauseMenu
         public void ResumeGame()
         {
             if (!IsPaused || IsBusy) return;
+
+            // Сразу включаем GameObject камеры в момент нажатия выхода из паузы,
+            // до запуска анимаций закрытия и до вызова onBeforeResume.
+            EnableGameplayCameraOnExit();
             onBeforeResume?.Invoke();
             CloseMenu();
         }
@@ -214,14 +223,16 @@ namespace PauseMenu
             if (manageCursorDuringPause) ApplyPauseCursor();
             HideHudForPause();
 
-            _pausedGameplayCamera = GetActiveGameplayCamera();
+            Camera sourceCam = ResolveGameplayCameraForSnapshot();
 
-            if (useSnapshotBackground) CaptureSnapshot(_pausedGameplayCamera);
+            // 1. Сначала создаём snapshot-фон пока камера ещё активна
+            if (useSnapshotBackground)
+                CaptureSnapshot(sourceCam);
+
+            // 2. Строго после создания snapshot отключаем GameObject игровой камеры целиком
+            DisableGameplayCameraAfterSnapshot(sourceCam);
 
             Time.timeScale = 0f;
-
-            if (disableGameplayCameraWhilePaused && _pausedGameplayCamera != null)
-                _pausedGameplayCamera.enabled = false;
 
             if (MenuCameraIsSeparate) menuCamera.gameObject.SetActive(true);
 
@@ -234,6 +245,10 @@ namespace PauseMenu
         public void CloseMenu()
         {
             if (!IsPaused || _isClosing) return;
+
+            // Включаем GameObject камеры сразу при нажатии выхода из паузы
+            EnableGameplayCameraOnExit();
+
             IsPaused = false;
             _isOpening = false;
             _isTransitioning = false;
@@ -246,6 +261,47 @@ namespace PauseMenu
             if (uiBuilder != null) uiBuilder.CancelRunningAnimations();
 
             _closeRoutine = StartCoroutine(CloseSequence());
+        }
+
+        private void DisableGameplayCameraAfterSnapshot(Camera sourceCam)
+        {
+            _cameraWasDisabledByPause = false;
+            _pausedGameplayCameraObject = null;
+
+            if (!disableGameplayCameraWhilePaused) return;
+
+            if (CameraManager.Instance != null)
+            {
+                CameraManager.Instance.SetCamerasPaused(true);
+                _cameraWasDisabledByPause = true;
+                return;
+            }
+
+            GameObject camObj = sourceCam != null ? sourceCam.gameObject : FindMainCameraObjectByTag();
+            if (!IsValidGameplayCamera(camObj)) return;
+
+            _pausedGameplayCameraObject = camObj;
+            _pausedGameplayCameraObject.SetActive(false);
+            _cameraWasDisabledByPause = true;
+        }
+
+        private void EnableGameplayCameraOnExit()
+        {
+            if (!_cameraWasDisabledByPause) return;
+            _cameraWasDisabledByPause = false;
+
+            if (CameraManager.Instance != null)
+            {
+                CameraManager.Instance.SetCamerasPaused(false, ignorePauseFlagOnResume: true);
+                _pausedGameplayCameraObject = null;
+                return;
+            }
+
+            if (_pausedGameplayCameraObject != null)
+            {
+                _pausedGameplayCameraObject.SetActive(true);
+                _pausedGameplayCameraObject = null;
+            }
         }
 
         private IEnumerator OpenSequence()
@@ -283,10 +339,7 @@ namespace PauseMenu
 
             Time.timeScale = 1f;
 
-            if (disableGameplayCameraWhilePaused && _pausedGameplayCamera != null)
-                _pausedGameplayCamera.enabled = true;
-
-            _pausedGameplayCamera = null;
+            EnableGameplayCameraOnExit();
 
             RestoreHudAfterPause();
 
@@ -347,23 +400,57 @@ namespace PauseMenu
             Cursor.visible = _savedCursorVisible;
         }
 
-        // ---------- Active gameplay camera lookup ----------
+        // ---------- Gameplay camera lookup ----------
 
-        private Camera GetActiveGameplayCamera()
+        private bool IsValidGameplayCamera(GameObject obj)
         {
-            Camera best = null;
-            var cams = Camera.allCameras;
-            foreach (var cam in cams)
-            {
-                if (cam == null) continue;
-                if (cam == menuCamera) continue;
-                if (pauseMenuRoot != null && cam.transform.IsChildOf(pauseMenuRoot.transform)) continue;
-                if (cam.cameraType == CameraType.Preview || cam.cameraType == CameraType.Reflection) continue;
+            if (obj == null) return false;
+            if (menuCamera != null && obj == menuCamera.gameObject) return false;
+            if (pauseMenuRoot != null && obj.transform.IsChildOf(pauseMenuRoot.transform)) return false;
+            return true;
+        }
 
-                if (best == null || cam.depth > best.depth)
-                    best = cam;
+        private Camera ResolveGameplayCameraForSnapshot()
+        {
+            if (CameraManager.Instance != null && CameraManager.Instance.ActiveCameraObject != null)
+            {
+                GameObject activeObj = CameraManager.Instance.ActiveCameraObject;
+                if (IsValidGameplayCamera(activeObj))
+                {
+                    var managedCam = activeObj.GetComponent<Camera>();
+                    if (managedCam != null)
+                        return managedCam;
+                }
             }
-            return best;
+
+            GameObject taggedObj = FindMainCameraObjectByTag();
+            if (taggedObj != null)
+            {
+                var taggedCam = taggedObj.GetComponent<Camera>();
+                if (taggedCam != null)
+                    return taggedCam;
+            }
+
+            if (Camera.main != null && IsValidGameplayCamera(Camera.main.gameObject))
+                return Camera.main;
+
+            return null;
+        }
+
+        private GameObject FindMainCameraObjectByTag()
+        {
+            try
+            {
+                GameObject obj = GameObject.FindGameObjectWithTag("MainCamera");
+                if (IsValidGameplayCamera(obj))
+                    return obj;
+            }
+            catch (UnityException)
+            {
+                // Тег MainCamera отсутствует
+            }
+
+            return null;
         }
 
         // ---------- Snapshot background (без fade) ----------
@@ -373,7 +460,7 @@ namespace PauseMenu
             if (sourceCamera == null || menuCamera == null)
             {
                 if (useSnapshotBackground)
-                    Debug.LogWarning("[PauseMenuController] Активная игровая камера не найдена — snapshot-фон пропущен.");
+                    Debug.LogWarning("[PauseMenuController] Игровая камера для snapshot не найдена — snapshot-фон пропущен.");
                 return;
             }
 
@@ -400,7 +487,9 @@ namespace PauseMenu
             if (_snapshotMaterial != null)
                 _snapshotMaterial.mainTexture = null;
 
-            bool wasEnabled = sourceCamera.enabled;
+            bool wasObjActive = sourceCamera.gameObject.activeSelf;
+            bool wasCamEnabled = sourceCamera.enabled;
+            if (!wasObjActive) sourceCamera.gameObject.SetActive(true);
             sourceCamera.enabled = true;
 
             var prevTarget = sourceCamera.targetTexture;
@@ -408,7 +497,8 @@ namespace PauseMenu
             sourceCamera.Render();
             sourceCamera.targetTexture = prevTarget;
 
-            sourceCamera.enabled = wasEnabled;
+            sourceCamera.enabled = wasCamEnabled;
+            if (!wasObjActive) sourceCamera.gameObject.SetActive(false);
 
             EnsureSnapshotQuad();
             UpdateSnapshotMaterial();
