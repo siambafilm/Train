@@ -32,7 +32,7 @@ namespace PauseMenu
         [Header("Snapshot Background")]
         [SerializeField] private bool useSnapshotBackground = true;
         [SerializeField] private float snapshotQuadDistance = 1f;
-        [SerializeField] private Color snapshotTint = new Color(0.35f, 0.35f, 0.35f, 1f);
+        [SerializeField] private Color snapshotTint = new Color(0.28f, 0.30f, 0.38f, 1f);
 
         [Header("HUD")]
         [SerializeField] private bool hideHudDuringPause = true;
@@ -237,6 +237,8 @@ namespace PauseMenu
             if (MenuCameraIsSeparate) menuCamera.gameObject.SetActive(true);
 
             pauseMenuRoot.SetActive(true);
+            if (uiBuilder != null)
+                uiBuilder.ShowBackdrop(instant: false);
 
             if (_openRoutine != null) StopCoroutine(_openRoutine);
             _openRoutine = StartCoroutine(OpenSequence());
@@ -317,7 +319,10 @@ namespace PauseMenu
             // 1. Заглушки пунктов меню падают вниз (как реализовано сейчас).
             bool uiDone = uiBuilder == null;
             if (uiBuilder != null)
+            {
+                uiBuilder.FadeOutBackdrop(fallDuration: 0.45f);
                 StartCoroutine(RunAndFlag(uiBuilder.FallDownAll(), () => uiDone = true));
+            }
 
             float waitElapsed = 0f;
             while (!uiDone && waitElapsed < exitSafetyTimeout)

@@ -61,6 +61,35 @@ namespace PauseMenu
         [SerializeField] private float delayBetweenItems = 0.075f;
         [SerializeField] private AnimationCurve revealCurve;
 
+        [Header("Living Motion (оживление меню)")]
+        [Tooltip("Плавный сдвиг веера за курсором (в пикселях).")]
+        [SerializeField] private float cursorParallaxStrength = 22f;
+        [Tooltip("Скорость отклика параллакса курсора.")]
+        [SerializeField] private float cursorParallaxLerp = 6f;
+        [Tooltip("Лёгкое дыхание/покачивание кнопок веера в пикселях.")]
+        [SerializeField] private float buttonIdleFloatAmp = 4.5f;
+        [Tooltip("Скорость покачивания кнопок веера.")]
+        [SerializeField] private float buttonIdleFloatSpeed = 1.6f;
+
+        [Header("Header & Hint")]
+        [SerializeField] private bool showHeaderBadge = true;
+        [SerializeField] private string pauseTitleText = "ПАУЗА";
+        [SerializeField] private string pauseSubtitleText = "Esc — продолжить · выберите действие";
+
+        [Header("Living Background (как в Main Menu)")]
+        [SerializeField] private bool enableLivingBackground = true;
+        [Tooltip("Непрозрачность всего фона паузы (0.72–0.92 хорошо сочетается с 3D-поездом/snapshot).")]
+        [SerializeField, Range(0f, 1f)] private float backdropAlpha = 0.84f;
+        [SerializeField] private float backdropFadeDuration = 0.45f;
+        [SerializeField] private Color bgInner = new Color(0.09f, 0.12f, 0.20f);
+        [SerializeField] private Color bgOuter = new Color(0.02f, 0.03f, 0.06f);
+        [SerializeField] private Color livingBlob1Color = new Color(0.22f, 0.55f, 1.00f);
+        [SerializeField] private Color livingBlob2Color = new Color(0.60f, 0.28f, 0.90f);
+        [SerializeField] private Color livingBlob3Color = new Color(0.20f, 0.75f, 0.75f);
+        [SerializeField] private float livingMovementSpeed = 1f;
+        [SerializeField] private float livingPulseSpeed = 1f;
+        [SerializeField] private float livingIntensity = 1f;
+
         [Header("SubMenu Slide Animation")]
         [SerializeField] private float subMenuSlideDuration = 0.45f;
         [SerializeField] private float fanExitOffsetX = -1600f;
@@ -96,6 +125,9 @@ namespace PauseMenu
         [SerializeField] private bool fadeWhileFalling = true;
 
         private Canvas _canvas;
+        private CanvasGroup _backdropGroup;
+        private CanvasGroup _headerGroup;
+        private Image _bgBaseImage;
         private RectTransform _fanRoot;
         private CanvasGroup _fanCanvasGroup;
         private RectTransform _settingsPanel;
@@ -104,6 +136,7 @@ namespace PauseMenu
         private CanvasGroup _confirmCanvasGroup;
         private RectTransform _confirmRT;
         private Coroutine _confirmRoutine;
+        private Coroutine _backdropRoutine;
 
         private Sprite _roundedButtonSprite;
         private Sprite _roundedBorderSprite;
@@ -115,6 +148,11 @@ namespace PauseMenu
 
         private readonly List<RectTransform> _items = new List<RectTransform>();
         private readonly List<Vector2> _fanTargetPositions = new List<Vector2>();
+        private readonly List<bool> _itemRevealed = new List<bool>();
+        private bool _isFallingOut;
+        private float _idleTime;
+        private Vector2 _currentParallax;
+
         private Vector2 _fanBaseAnchoredPos;
         private Vector2 _settingsCenterPos;
 
@@ -147,6 +185,42 @@ namespace PauseMenu
             SyncSettingsUI();
             ApplyAllSettings();
             HideAll();
+        }
+
+        private void Update()
+        {
+            if (_items.Count == 0) return;
+
+            float dt = Time.unscaledDeltaTime;
+            _idleTime += dt;
+
+            // Плавный параллакс веера от положения курсора (только когда веер активен)
+            if (_fanRoot != null && !IsSubMenuOpen && !_isFallingOut && cursorParallaxStrength > 0.01f)
+            {
+                Vector2 normMouse = new Vector2(
+                    Mathf.Clamp((Input.mousePosition.x / Mathf.Max(1f, Screen.width)) * 2f - 1f, -1f, 1f),
+                    Mathf.Clamp((Input.mousePosition.y / Mathf.Max(1f, Screen.height)) * 2f - 1f, -1f, 1f));
+                Vector2 targetParallax = normMouse * cursorParallaxStrength;
+                _currentParallax = Vector2.Lerp(_currentParallax, targetParallax, Mathf.Clamp01(dt * cursorParallaxLerp));
+                _fanRoot.anchoredPosition = _fanBaseAnchoredPos + _currentParallax;
+            }
+            else
+            {
+                _currentParallax = Vector2.Lerp(_currentParallax, Vector2.zero, Mathf.Clamp01(dt * cursorParallaxLerp));
+            }
+
+            // Лёгкое дыхание уже раскрытых кнопок веера
+            if (!_isFallingOut && !IsSubMenuOpen && buttonIdleFloatAmp > 0.01f)
+            {
+                for (int i = 0; i < _items.Count; i++)
+                {
+                    if (i >= _itemRevealed.Count || !_itemRevealed[i] || i >= _fanTargetPositions.Count) continue;
+                    float phase = i * 1.15f;
+                    float fx = Mathf.Cos(_idleTime * buttonIdleFloatSpeed + phase) * buttonIdleFloatAmp * 0.65f;
+                    float fy = Mathf.Sin(_idleTime * buttonIdleFloatSpeed * 1.25f + phase) * buttonIdleFloatAmp;
+                    _items[i].anchoredPosition = _fanTargetPositions[i] + new Vector2(fx, fy);
+                }
+            }
         }
 
         private void OnDestroy()
@@ -330,6 +404,73 @@ namespace PauseMenu
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), size);
         }
 
+        private Sprite CreateRadialGradientSprite(int size, Color inner, Color outer)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            float c = size * 0.5f;
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) - c;
+                    float dy = (y + 0.5f) - c;
+                    float d = Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy) / c);
+                    px[y * size + x] = Color.Lerp(inner, outer, d);
+                }
+            }
+
+            tex.SetPixels(px);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+        }
+
+        private Texture2D CreateGridTexture(int size, int lineWidth)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Repeat;
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    bool onLine = x < lineWidth || y < lineWidth;
+                    px[y * size + x] = onLine ? Color.white : Color.clear;
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return tex;
+        }
+
+        private Sprite CreateVignetteSprite(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Bilinear;
+            tex.wrapMode = TextureWrapMode.Clamp;
+            float c = size * 0.5f;
+            var px = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x + 0.5f) - c;
+                    float dy = (y + 0.5f) - c;
+                    float d = Mathf.Clamp01(Mathf.Sqrt(dx * dx + dy * dy) / c);
+                    float a = Mathf.Clamp01((d - 0.35f) / 0.65f);
+                    a = a * a;
+                    px[y * size + x] = new Color(0f, 0f, 0f, a * 0.7f);
+                }
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+        }
+
         private void EnsureUIAudioSource()
         {
             if (hoverClip == null && clickClip == null) return;
@@ -395,6 +536,13 @@ namespace PauseMenu
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
             scaler.matchWidthOrHeight = 0.5f;
 
+            // Живой фон как в MetroMapMenu (самый нижний слой Canvas)
+            BuildLivingBackdrop(canvasGO.transform);
+
+            // Лёгкая шапка-плашка паузы сверху
+            if (showHeaderBadge)
+                BuildPauseHeader(canvasGO.transform);
+
             // Уровень 1: Главное меню паузы (веер)
             var fanGO = new GameObject("FanRoot", typeof(RectTransform), typeof(CanvasGroup));
             fanGO.transform.SetParent(canvasGO.transform, false);
@@ -408,11 +556,13 @@ namespace PauseMenu
 
             _items.Clear();
             _fanTargetPositions.Clear();
+            _itemRevealed.Clear();
             int total = itemLabels.Length;
             for (int i = 0; i < total; i++)
             {
                 _items.Add(CreateItem(i));
                 _fanTargetPositions.Add(ComputeFanTargetPosition(i, total));
+                _itemRevealed.Add(false);
             }
 
             // Уровень 2: Подменю «Настройки»
@@ -420,6 +570,226 @@ namespace PauseMenu
 
             // Модальное окно подтверждения «В главное меню»
             BuildConfirmDialog(canvasGO.transform);
+        }
+
+        private void BuildLivingBackdrop(Transform parent)
+        {
+            var bgRoot = new GameObject("LivingPauseBackdrop", typeof(RectTransform), typeof(CanvasGroup));
+            bgRoot.transform.SetParent(parent, false);
+            var rt = (RectTransform)bgRoot.transform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+
+            _backdropGroup = bgRoot.GetComponent<CanvasGroup>();
+            _backdropGroup.alpha = 0f;
+            _backdropGroup.blocksRaycasts = false;
+            _backdropGroup.interactable = false;
+
+            var baseGO = new GameObject("BaseGradient", typeof(RectTransform), typeof(Image));
+            baseGO.transform.SetParent(rt, false);
+            var bRT = (RectTransform)baseGO.transform;
+            bRT.anchorMin = Vector2.zero;
+            bRT.anchorMax = Vector2.one;
+            bRT.offsetMin = bRT.offsetMax = Vector2.zero;
+            _bgBaseImage = baseGO.GetComponent<Image>();
+            _bgBaseImage.sprite = CreateRadialGradientSprite(512, bgInner, bgOuter);
+            _bgBaseImage.color = Color.white;
+            _bgBaseImage.raycastTarget = false;
+
+            if (enableLivingBackground)
+            {
+                var livingGO = new GameObject("LivingBlobs", typeof(RectTransform));
+                livingGO.transform.SetParent(rt, false);
+                var lRT = (RectTransform)livingGO.transform;
+                lRT.anchorMin = Vector2.zero;
+                lRT.anchorMax = Vector2.one;
+                lRT.offsetMin = lRT.offsetMax = Vector2.zero;
+
+                var living = livingGO.AddComponent<MetroMapMenu.LivingBackground>();
+                var blobSprite = CreateRadialGradientSprite(256, Color.white, new Color(1f, 1f, 1f, 0f));
+
+                var blobs = new[]
+                {
+                    new MetroMapMenu.LivingBackground.BlobDef
+                    {
+                        color       = livingBlob1Color,
+                        basePos     = new Vector2(-0.32f,  0.25f),
+                        baseSize    = 1700f,
+                        phase       = 0f,
+                        orbitRadius = 130f,
+                        orbitSpeed  = 0.12f,
+                        pulseSpeed  = 0.22f,
+                        alphaBase   = 0.42f,
+                        alphaAmp    = 0.10f,
+                        colorDrift  = 0.06f
+                    },
+                    new MetroMapMenu.LivingBackground.BlobDef
+                    {
+                        color       = livingBlob2Color,
+                        basePos     = new Vector2( 0.40f, -0.30f),
+                        baseSize    = 1500f,
+                        phase       = 2.1f,
+                        orbitRadius = 160f,
+                        orbitSpeed  = 0.09f,
+                        pulseSpeed  = 0.18f,
+                        alphaBase   = 0.35f,
+                        alphaAmp    = 0.09f,
+                        colorDrift  = 0.08f
+                    },
+                    new MetroMapMenu.LivingBackground.BlobDef
+                    {
+                        color       = livingBlob3Color,
+                        basePos     = new Vector2( 0.28f,  0.35f),
+                        baseSize    = 1300f,
+                        phase       = 4.3f,
+                        orbitRadius = 150f,
+                        orbitSpeed  = 0.11f,
+                        pulseSpeed  = 0.26f,
+                        alphaBase   = 0.30f,
+                        alphaAmp    = 0.08f,
+                        colorDrift  = 0.10f
+                    }
+                };
+
+                for (int i = 0; i < blobs.Length; i++)
+                {
+                    blobs[i].orbitSpeed *= livingMovementSpeed;
+                    blobs[i].pulseSpeed *= livingPulseSpeed;
+                    blobs[i].alphaBase = Mathf.Clamp01(blobs[i].alphaBase * livingIntensity);
+                    blobs[i].alphaAmp = Mathf.Clamp01(blobs[i].alphaAmp * livingIntensity);
+                }
+
+                living.Initialize(blobSprite, blobs, _bgBaseImage);
+            }
+
+            var gridGO = new GameObject("Grid", typeof(RectTransform), typeof(RawImage));
+            gridGO.transform.SetParent(rt, false);
+            var gRT = (RectTransform)gridGO.transform;
+            gRT.anchorMin = Vector2.zero;
+            gRT.anchorMax = Vector2.one;
+            gRT.offsetMin = gRT.offsetMax = Vector2.zero;
+            var gridRaw = gridGO.GetComponent<RawImage>();
+            gridRaw.texture = CreateGridTexture(120, 1);
+            gridRaw.color = new Color(0.35f, 0.5f, 0.8f, 0.055f);
+            gridRaw.raycastTarget = false;
+            gridRaw.uvRect = new Rect(0, 0, referenceResolution.x / 120f, referenceResolution.y / 120f);
+
+            var vigGO = new GameObject("Vignette", typeof(RectTransform), typeof(Image));
+            vigGO.transform.SetParent(rt, false);
+            var vRT = (RectTransform)vigGO.transform;
+            vRT.anchorMin = Vector2.zero;
+            vRT.anchorMax = Vector2.one;
+            vRT.offsetMin = vRT.offsetMax = Vector2.zero;
+            var vigImg = vigGO.GetComponent<Image>();
+            vigImg.sprite = CreateVignetteSprite(512);
+            vigImg.color = Color.white;
+            vigImg.raycastTarget = false;
+        }
+
+        private void BuildPauseHeader(Transform parent)
+        {
+            var headGO = new GameObject("PauseHeader", typeof(RectTransform), typeof(CanvasGroup));
+            headGO.transform.SetParent(parent, false);
+            var rt = (RectTransform)headGO.transform;
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -34f);
+            rt.sizeDelta = new Vector2(540f, 88f);
+
+            _headerGroup = headGO.GetComponent<CanvasGroup>();
+            _headerGroup.alpha = 0f;
+            _headerGroup.blocksRaycasts = false;
+            _headerGroup.interactable = false;
+
+            var glowGO = new GameObject("HeaderGlow", typeof(RectTransform), typeof(Image));
+            glowGO.transform.SetParent(rt, false);
+            var glRT = (RectTransform)glowGO.transform;
+            glRT.anchorMin = glRT.anchorMax = new Vector2(0.5f, 0.5f);
+            glRT.sizeDelta = new Vector2(680f, 120f);
+            var glImg = glowGO.GetComponent<Image>();
+            glImg.sprite = CreateRadialGradientSprite(128,
+                new Color(accentColor.r, accentColor.g, accentColor.b, 0.20f),
+                new Color(accentColor.r, accentColor.g, accentColor.b, 0f));
+            glImg.raycastTarget = false;
+
+            var title = CreateLabel(rt, pauseTitleText, TextAnchor.UpperCenter, fontSize + 14);
+            title.fontStyle = FontStyle.Bold;
+            title.color = accentColor;
+            var tRT = title.GetComponent<RectTransform>();
+            tRT.anchorMin = new Vector2(0f, 0.42f);
+            tRT.anchorMax = new Vector2(1f, 1f);
+            tRT.offsetMin = tRT.offsetMax = Vector2.zero;
+
+            var sub = CreateLabel(rt, pauseSubtitleText, TextAnchor.LowerCenter, Mathf.Max(16, fontSize - 8));
+            sub.color = new Color(textColor.r, textColor.g, textColor.b, 0.68f);
+            var sRT = sub.GetComponent<RectTransform>();
+            sRT.anchorMin = new Vector2(0f, 0f);
+            sRT.anchorMax = new Vector2(1f, 0.45f);
+            sRT.offsetMin = sRT.offsetMax = Vector2.zero;
+
+            var lineGO = new GameObject("HeaderLine", typeof(RectTransform), typeof(Image));
+            lineGO.transform.SetParent(rt, false);
+            var lRT = (RectTransform)lineGO.transform;
+            lRT.anchorMin = new Vector2(0.24f, 0.44f);
+            lRT.anchorMax = new Vector2(0.76f, 0.44f);
+            lRT.sizeDelta = new Vector2(0f, 2f);
+            var lImg = lineGO.GetComponent<Image>();
+            lImg.color = new Color(accentColor.r, accentColor.g, accentColor.b, 0.45f);
+            lImg.raycastTarget = false;
+        }
+
+        public void ShowBackdrop(bool instant = false)
+        {
+            if (_backdropRoutine != null)
+            {
+                StopCoroutine(_backdropRoutine);
+                _backdropRoutine = null;
+            }
+
+            float target = Mathf.Clamp01(backdropAlpha);
+            if (instant || backdropFadeDuration <= 0.01f)
+            {
+                if (_backdropGroup != null) _backdropGroup.alpha = target;
+                if (_headerGroup != null) _headerGroup.alpha = 1f;
+                return;
+            }
+
+            _backdropRoutine = StartCoroutine(AnimateBackdrop(target, 1f, backdropFadeDuration));
+        }
+
+        public void FadeOutBackdrop(float fallDuration = 0.4f)
+        {
+            if (_backdropRoutine != null)
+            {
+                StopCoroutine(_backdropRoutine);
+                _backdropRoutine = null;
+            }
+
+            float dur = Mathf.Max(0.05f, Mathf.Min(backdropFadeDuration, fallDuration));
+            _backdropRoutine = StartCoroutine(AnimateBackdrop(0f, 0f, dur));
+        }
+
+        private IEnumerator AnimateBackdrop(float targetBgAlpha, float targetHeaderAlpha, float dur)
+        {
+            float startBg = _backdropGroup != null ? _backdropGroup.alpha : 0f;
+            float startHd = _headerGroup != null ? _headerGroup.alpha : 0f;
+            float elapsed = 0f;
+
+            while (elapsed < dur)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(elapsed / dur);
+                float smooth = t * t * (3f - 2f * t);
+                if (_backdropGroup != null) _backdropGroup.alpha = Mathf.Lerp(startBg, targetBgAlpha, smooth);
+                if (_headerGroup != null) _headerGroup.alpha = Mathf.Lerp(startHd, targetHeaderAlpha, smooth);
+                yield return null;
+            }
+
+            if (_backdropGroup != null) _backdropGroup.alpha = targetBgAlpha;
+            if (_headerGroup != null) _headerGroup.alpha = targetHeaderAlpha;
+            _backdropRoutine = null;
         }
 
         private Vector2 ComputeFanTargetPosition(int index, int total)
@@ -1254,21 +1624,28 @@ namespace PauseMenu
         {
             EnsureDefaultCurves();
             IsSubMenuOpen = false;
+            _isFallingOut = false;
+            _currentParallax = Vector2.zero;
+            if (_backdropRoutine != null) { StopCoroutine(_backdropRoutine); _backdropRoutine = null; }
             if (_confirmRoutine != null) { StopCoroutine(_confirmRoutine); _confirmRoutine = null; }
             if (_confirmDialog != null) _confirmDialog.SetActive(false);
+            if (_backdropGroup != null) _backdropGroup.alpha = 0f;
+            if (_headerGroup != null) _headerGroup.alpha = 0f;
 
             if (_fanRoot != null)
                 _fanRoot.anchoredPosition = _fanBaseAnchoredPos;
             if (_fanCanvasGroup != null)
                 _fanCanvasGroup.alpha = 1f;
 
-            foreach (var it in _items)
+            for (int i = 0; i < _items.Count; i++)
             {
+                var it = _items[i];
                 it.localScale = Vector3.zero;
                 it.anchoredPosition = Vector2.zero;
                 it.localRotation = Quaternion.identity;
                 var cg = it.GetComponent<CanvasGroup>();
                 if (cg != null) cg.alpha = 0f;
+                if (i < _itemRevealed.Count) _itemRevealed[i] = false;
             }
 
             if (_settingsPanel != null)
@@ -1292,6 +1669,7 @@ namespace PauseMenu
         {
             EnsureDefaultCurves();
             IsSubMenuOpen = false;
+            _isFallingOut = false;
             if (_confirmDialog != null) _confirmDialog.SetActive(false);
 
             if (_fanRoot != null)
@@ -1312,6 +1690,7 @@ namespace PauseMenu
 
             for (int i = 0; i < n; i++)
             {
+                if (i < _itemRevealed.Count) _itemRevealed[i] = false;
                 StartCoroutine(AnimateItem(i, n));
                 if (i < n - 1)
                     yield return new WaitForSecondsRealtime(delayBetweenItems);
@@ -1393,6 +1772,7 @@ namespace PauseMenu
                 _items[i].localRotation = Quaternion.identity;
                 var cg = _items[i].GetComponent<CanvasGroup>();
                 if (cg != null) cg.alpha = 1f;
+                if (i < _itemRevealed.Count) _itemRevealed[i] = true;
             }
 
             if (_fanCanvasGroup != null)
@@ -1449,6 +1829,7 @@ namespace PauseMenu
         public IEnumerator FallDownAll()
         {
             EnsureDefaultCurves();
+            _isFallingOut = true;
             if (_confirmDialog != null) _confirmDialog.SetActive(false);
             SetInteractable(false);
 
@@ -1511,6 +1892,7 @@ namespace PauseMenu
             rt.localScale = Vector3.one;
             rt.localRotation = Quaternion.identity;
             if (cg != null) cg.alpha = 1f;
+            if (index < _itemRevealed.Count) _itemRevealed[index] = true;
         }
 
         private IEnumerator FallItem(int index, Action onDone)
