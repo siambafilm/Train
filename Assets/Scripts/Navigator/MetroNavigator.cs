@@ -73,6 +73,8 @@ public class MetroNavigator : MonoBehaviour
     [SerializeField] private Color fullLabelColor = new(0.95f, 0.97f, 1f, 1f);
     [SerializeField] private Color fullLabelBgColor = new(0.04f, 0.06f, 0.10f, 0.78f);
 
+    private const int FontOversample = 4;
+
     private struct StationLabelEntry
     {
         public StationData station;
@@ -967,14 +969,18 @@ public class MetroNavigator : MonoBehaviour
             bg.raycastTarget = false;
         }
 
+        int bakedFontSize = Mathf.Max(12, fontSize * FontOversample);
+        float invOversample = 1f / FontOversample;
+
         var textRT = NewRect("Text", rt);
         textRT.anchorMin = textRT.anchorMax = new Vector2(0f, 0.5f);
         textRT.pivot = new Vector2(0f, 0.5f);
         textRT.anchoredPosition = new Vector2(bg != null ? 5f : 0f, 0f);
+        textRT.localScale = Vector3.one * invOversample;
 
         var txt = textRT.gameObject.AddComponent<Text>();
         txt.font = font;
-        txt.fontSize = fontSize;
+        txt.fontSize = bakedFontSize;
         txt.fontStyle = FontStyle.Bold;
         txt.color = textColor;
         txt.text = labelText;
@@ -982,15 +988,21 @@ public class MetroNavigator : MonoBehaviour
         txt.verticalOverflow = VerticalWrapMode.Overflow;
         txt.raycastTarget = false;
 
-        // Подгоняем размер контейнера под текст
-        float preferredW = txt.preferredWidth + (bg != null ? 10f : 0f);
-        float preferredH = txt.preferredHeight + (bg != null ? 4f : 0f);
-        rt.sizeDelta = new Vector2(preferredW, preferredH);
+        float scaledW = txt.preferredWidth * invOversample;
+        float scaledH = txt.preferredHeight * invOversample;
+        float padX = bg != null ? 10f : 0f;
+        float padY = bg != null ? 4f : 0f;
+
+        rt.sizeDelta = new Vector2(scaledW + padX, scaledH + padY);
         textRT.sizeDelta = new Vector2(txt.preferredWidth, txt.preferredHeight);
 
-        var outline = textRT.gameObject.AddComponent<Outline>();
-        outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
-        outline.effectDistance = new Vector2(1f, -1f);
+        // Обводка только на большой карте, где есть полноценные названия и больше места
+        if (bg != null)
+        {
+            var outline = textRT.gameObject.AddComponent<Outline>();
+            outline.effectColor = new Color(0f, 0f, 0f, 0.85f);
+            outline.effectDistance = new Vector2(FontOversample, -FontOversample);
+        }
 
         return new StationLabelEntry
         {
