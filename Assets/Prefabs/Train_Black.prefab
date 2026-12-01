@@ -1837,7 +1837,7 @@ GameObject:
   - component: {fileID: 6988330976506615444}
   - component: {fileID: 2750115371066123100}
   m_Layer: 0
-  m_Name: Train
+  m_Name: Train_Black
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0

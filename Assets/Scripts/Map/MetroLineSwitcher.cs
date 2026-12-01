@@ -13,9 +13,21 @@ public class MetroLineSwitcher : MonoBehaviour
 {
     public enum TrainDirection { Forward, Reverse }
 
+    [Serializable]
+    public struct LineTrainPrefab
+    {
+        [Tooltip("ID линии (часть имени после 'Line_', например: Red, Blue, Line1).")]
+        public string lineId;
+        [Tooltip("Префаб поезда для этой линии.")]
+        public GameObject trainPrefab;
+    }
+
     [Header("References")]
     [SerializeField] private MetroMapBuilder mapBuilder;
-    [SerializeField] private GameObject trainPrefab;
+    [Tooltip("Персональные префабы поездов для конкретных линий (например, 4 разных материала).")]
+    [SerializeField] private List<LineTrainPrefab> lineTrainPrefabs = new List<LineTrainPrefab>();
+    [Tooltip("Запасной префаб поезда, если для линии не задан свой в списке выше.")]
+    [SerializeField] private GameObject fallbackTrainPrefab;
 
     [Header("Startup")]
     [Tooltip("Если у MetroMapBuilder ещё нет построенных линий — вызвать Build() в Start.")]
@@ -133,6 +145,25 @@ public class MetroLineSwitcher : MonoBehaviour
 
     public List<string> GetLineIdsSnapshot() => new List<string>(_lineIds);
 
+    public GameObject GetTrainPrefabForLine(string lineId)
+    {
+        if (!string.IsNullOrWhiteSpace(lineId) && lineTrainPrefabs != null)
+        {
+            string trimmedId = lineId.Trim();
+            for (int i = 0; i < lineTrainPrefabs.Count; i++)
+            {
+                var entry = lineTrainPrefabs[i];
+                if (entry.trainPrefab == null || string.IsNullOrWhiteSpace(entry.lineId))
+                    continue;
+
+                if (string.Equals(entry.lineId.Trim(), trimmedId, StringComparison.OrdinalIgnoreCase))
+                    return entry.trainPrefab;
+            }
+        }
+
+        return fallbackTrainPrefab;
+    }
+
     public void SwitchToLine(string lineId)
     {
         if (string.IsNullOrEmpty(lineId))
@@ -217,14 +248,16 @@ public class MetroLineSwitcher : MonoBehaviour
     {
         if (string.IsNullOrEmpty(lineId)) lineId = CurrentLineId;
 
-        if (trainPrefab == null)
-        {
-            Debug.LogWarning("[MetroLineSwitcher] trainPrefab не задан.", this);
-            return null;
-        }
         if (string.IsNullOrEmpty(lineId))
         {
             Debug.LogWarning("[MetroLineSwitcher] Не указана линия для спавна поезда.", this);
+            return null;
+        }
+
+        GameObject prefabToSpawn = GetTrainPrefabForLine(lineId);
+        if (prefabToSpawn == null)
+        {
+            Debug.LogWarning($"[MetroLineSwitcher] Не задан префаб поезда для линии '{lineId}' (и не указан Fallback Train Prefab).", this);
             return null;
         }
 
@@ -253,14 +286,14 @@ public class MetroLineSwitcher : MonoBehaviour
         var marker = markers[idx];
 
         var root = GetTrainRoot();
-        var go = Instantiate(trainPrefab, marker.transform.position, marker.transform.rotation, root);
+        var go = Instantiate(prefabToSpawn, marker.transform.position, marker.transform.rotation, root);
         go.name = $"Train_{lineId}_{trainDirection}";
 
         CurrentTrain = go;
         CurrentTrainMarker = marker;
 
         if (logVerbose)
-            Debug.Log($"[MetroLineSwitcher] Поезд ({trainDirection}) на линии '{lineId}', маркер #{idx} ({marker.name})", go);
+            Debug.Log($"[MetroLineSwitcher] Поезд ({prefabToSpawn.name}, {trainDirection}) на линии '{lineId}', маркер #{idx} ({marker.name})", go);
 
         OnTrainSpawned?.Invoke(go, marker);
         return go;
@@ -289,12 +322,6 @@ public class MetroLineSwitcher : MonoBehaviour
 
     // ---------------- Internal helpers ----------------
 
-    /// <summary>
-    /// Назначенная линия из MetroSession / PlayerPrefs (тот же формат, что и MetroSession.SelectedLineId).
-    /// Возвращает пустую строку, если данных нет.
-    /// MetroSession читается через рефлексию — чтобы не тянуть жёсткую зависимость и не ломать сборку,
-    /// если класс ещё не добавлен.
-    /// </summary>
     private static string GetAssignedLineId()
     {
         try
@@ -318,7 +345,6 @@ public class MetroLineSwitcher : MonoBehaviour
             Debug.LogWarning($"[MetroLineSwitcher] Не удалось прочитать MetroSession.SelectedLineId: {e.Message}");
         }
 
-        // Резервный путь — прямо из PlayerPrefs (как в примере).
         return PlayerPrefs.GetString(SessionLinePrefsKey, string.Empty);
     }
 
@@ -401,11 +427,11 @@ public class MetroLineSwitcher : MonoBehaviour
 
     // ---------------- Context menu ----------------
 
-    [ContextMenu("Switch To Next Line")]     private void CtxNext()    => SwitchToNextLine();
-    [ContextMenu("Switch To Previous Line")] private void CtxPrev()    => SwitchToPreviousLine();
-    [ContextMenu("Rebuild Map & Respawn")]   private void CtxRebuild() => RebuildMapAndRespawn();
-    [ContextMenu("Clear All Trains")]        private void CtxClear()   => ClearAllTrains();
-    [ContextMenu("Toggle Direction & Respawn")] private void CtxDir()  => ToggleDirection(true);
+    [ContextMenu("Switch To Next Line")]       private void CtxNext()    => SwitchToNextLine();
+    [ContextMenu("Switch To Previous Line")]   private void CtxPrev()    => SwitchToPreviousLine();
+    [ContextMenu("Rebuild Map & Respawn")]     private void CtxRebuild() => RebuildMapAndRespawn();
+    [ContextMenu("Clear All Trains")]          private void CtxClear()   => ClearAllTrains();
+    [ContextMenu("Toggle Direction & Respawn")] private void CtxDir()    => ToggleDirection(true);
 }
 
 #if UNITY_EDITOR
@@ -420,10 +446,8 @@ public class MetroLineSwitcherEditor : Editor
 
         EditorGUILayout.HelpBox(
             "Оставляет включённой только одну линию (Line_*) и спавнит поезд на заданном маркере.\n" +
-            "Direction: Forward — по 'Markers', Reverse — по 'MarkersReverse'.\n" +
-            "Работает в Edit Mode (кнопки ниже) и в Play Mode (через Start).\n" +
-            "API: SwitchToLine / SwitchToNextLine / SwitchToPreviousLine / SetDirection / ToggleDirection /\n" +
-            "SpawnTrainOnLine / ClearAllTrains / RebuildMapAndRespawn + события.",
+            "Для каждой линии можно задать свой префаб поезда в 'Line Train Prefabs' (с откатом на Fallback Train Prefab).\n" +
+            "Direction: Forward — по 'Markers', Reverse — по 'MarkersReverse'.",
             MessageType.Info);
 
         DrawDefaultInspector();
@@ -447,6 +471,9 @@ public class MetroLineSwitcherEditor : Editor
             int idx = Mathf.Clamp(lines.IndexOf(_selectedLine), 0, lines.Count - 1);
             idx = EditorGUILayout.Popup("Линия", idx, lines.ToArray());
             _selectedLine = lines[idx];
+
+            var mappedPrefab = sw.GetTrainPrefabForLine(_selectedLine);
+            EditorGUILayout.LabelField("Префаб для линии", mappedPrefab != null ? mappedPrefab.name : "Не задан");
 
             GUI.backgroundColor = new Color(0.6f, 0.85f, 1f);
             if (GUILayout.Button($"▶ Включить линию '{_selectedLine}'", GUILayout.Height(28)))
