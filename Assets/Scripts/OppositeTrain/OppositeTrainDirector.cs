@@ -7,11 +7,25 @@ using UnityEngine.Events;
 [DisallowMultipleComponent]
 public class OppositeTrainDirector : MonoBehaviour
 {
+    [System.Serializable]
+    public struct LineOppositeTrainPrefab
+    {
+        [Tooltip("ID линии из JSON (например: Red, Blue, Line1).")]
+        public string lineId;
+
+        [Tooltip("Отдельный префаб обратного поезда для этой линии.")]
+        public GameObject trainPrefab;
+    }
+
     [Header("References")]
-    [Tooltip("Ссылка на MetroLineSwitcher. Если пусто — возьмётся с этого объекта или из сцены.")]
+    [Tooltip("Ссылка на MetroLineSwitcher. Используется для получения текущей линии и пользовательского поезда.")]
     [SerializeField] private MetroLineSwitcher lineSwitcher;
 
-    [Tooltip("Префаб поезда для обратного направления. Спавнится на противоположном пути.")]
+    [Header("Opposite Train Prefabs")]
+    [Tooltip("Отдельные префабы обратных поездов по ID линий. Не связаны с префабами MetroLineSwitcher.")]
+    [SerializeField] private List<LineOppositeTrainPrefab> lineOppositeTrainPrefabs = new List<LineOppositeTrainPrefab>();
+
+    [Tooltip("Запасной префаб обратного поезда, если для линии не задан отдельный префаб выше.")]
     [SerializeField] private GameObject oppositeTrainPrefab;
 
     [Tooltip("Имя TextAsset в Resources с данными карты.")]
@@ -119,8 +133,27 @@ public class OppositeTrainDirector : MonoBehaviour
             if (l != null && !string.IsNullOrEmpty(l.id))
                 _lineById[l.id] = l;
 
-        if (oppositeTrainPrefab == null)
-            LogWarning("oppositeTrainPrefab не задан — спавн обратных поездов работать не будет.");
+        if (oppositeTrainPrefab == null && (lineOppositeTrainPrefabs == null || lineOppositeTrainPrefabs.Count == 0) && logVerbose)
+            LogVerbose("Не заданы отдельные префабы обратных поездов.");
+    }
+
+    private GameObject ResolveTrainPrefab(string lineId)
+    {
+        if (!string.IsNullOrWhiteSpace(lineId) && lineOppositeTrainPrefabs != null)
+        {
+            string trimmedId = lineId.Trim();
+            for (int i = 0; i < lineOppositeTrainPrefabs.Count; i++)
+            {
+                var entry = lineOppositeTrainPrefabs[i];
+                if (entry.trainPrefab == null || string.IsNullOrWhiteSpace(entry.lineId))
+                    continue;
+
+                if (string.Equals(entry.lineId.Trim(), trimmedId, System.StringComparison.OrdinalIgnoreCase))
+                    return entry.trainPrefab;
+            }
+        }
+
+        return oppositeTrainPrefab;
     }
 
     private void Update()
@@ -239,9 +272,14 @@ public class OppositeTrainDirector : MonoBehaviour
 
     private void TryStartSequence(LineData line, GameObject lineRoot, StationData station, Vector3 stationXZ, float eta)
     {
-        if (oppositeTrainPrefab == null)
+        GameObject prefabToSpawn = ResolveTrainPrefab(line.id);
+        if (prefabToSpawn == null)
         {
-            if (!_warnedNoPrefab) { LogWarning("oppositeTrainPrefab не задан."); _warnedNoPrefab = true; }
+            if (!_warnedNoPrefab)
+            {
+                LogWarning($"Не найден отдельный префаб обратного поезда для линии '{line.id}' (проверьте Line Opposite Train Prefabs и Opposite Train Prefab).");
+                _warnedNoPrefab = true;
+            }
             return;
         }
 
@@ -314,7 +352,7 @@ public class OppositeTrainDirector : MonoBehaviour
             ? Quaternion.LookRotation(spawnFwd, Vector3.up)
             : Quaternion.identity;
 
-        GameObject trainGo = Instantiate(oppositeTrainPrefab, spawnPos, spawnRot, GetTrainRoot());
+        GameObject trainGo = Instantiate(prefabToSpawn, spawnPos, spawnRot, GetTrainRoot());
         trainGo.name = $"TrainReverse_{line.id}_{station.id}";
         _activeTrains.Add(trainGo);
 
