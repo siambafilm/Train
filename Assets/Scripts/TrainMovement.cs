@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -57,14 +57,20 @@ public class TrainMovement : MonoBehaviour
 
     void Start()
     {
+        // Сохраняем порядок, заданный вручную в Inspector, но обязательно
+        // добавляем все TrainCar из иерархии (в том числе созданные свитчером).
+        cars.RemoveAll(car => car == null);
+        var childCars = GetComponentsInChildren<TrainCar>(true);
+        foreach (var childCar in childCars)
+        {
+            if (childCar != null && !cars.Contains(childCar))
+                cars.Add(childCar);
+        }
+
         if (cars.Count == 0)
         {
-            cars.AddRange(GetComponentsInChildren<TrainCar>());
-            if (cars.Count == 0)
-            {
-                Debug.LogError("[TrainMovement] Не найден ни один TrainCar в детях!");
-                return;
-            }
+            Debug.LogError("[TrainMovement] Не найден ни один TrainCar в детях!");
+            return;
         }
 
         // Прописываем каждому вагону ссылку на этот поезд
@@ -117,6 +123,44 @@ public class TrainMovement : MonoBehaviour
     // -------------------------------------------------------------------
     //  Публичные методы для сцепки/расцепки на лету
     // -------------------------------------------------------------------
+    /// <summary>
+    /// Регистрирует вагон, созданный MetroLineSwitcher до Start() этого компонента.
+    /// До инициализации сначала собирает существующие TrainCar из иерархии,
+    /// чтобы головной вагон всегда оставался первым в списке.
+    /// </summary>
+    public void RegisterSpawnedCar(TrainCar car)
+    {
+        if (car == null) return;
+
+        if (!initialized)
+        {
+            cars.RemoveAll(existing => existing == null);
+
+            // Вагон уже помещён внутрь объекта поезда к моменту вызова метода.
+            // Поэтому здесь можно собрать голову и все созданные к этому моменту вагоны.
+            TrainCar[] hierarchyCars = GetComponentsInChildren<TrainCar>(true);
+            foreach (TrainCar childCar in hierarchyCars)
+            {
+                if (childCar != null && !cars.Contains(childCar))
+                    cars.Add(childCar);
+            }
+
+            foreach (TrainCar registeredCar in cars)
+            {
+                if (registeredCar != null)
+                    registeredCar.ParentTrain = this;
+            }
+            return;
+        }
+
+        if (cars.Contains(car)) return;
+
+        cars.Add(car);
+        car.ParentTrain = this;
+        RecomputeCarOffsets();
+        ExtendTrailBackwardIfNeeded();
+    }
+
     public void AttachCar(TrainCar car)
     {
         if (car == null || cars.Contains(car)) return;
@@ -154,6 +198,12 @@ public class TrainMovement : MonoBehaviour
     void RecomputeCarOffsets()
     {
         carOffsets = new float[cars.Count];
+        if (cars.Count == 0)
+        {
+            trainLength = 0f;
+            return;
+        }
+
         carOffsets[0] = 0f;
         for (int i = 1; i < cars.Count; i++)
         {

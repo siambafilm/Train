@@ -15,6 +15,9 @@ public class TrainCar : MonoBehaviour
     /// <summary>Ссылка на родительский TrainMovement (заполняется при старте).</summary>
     public TrainMovement ParentTrain { get; set; }
 
+    public Transform RearCouplingPoint => rearCouplingPoint;
+    public Transform FrontCouplingPoint => frontCouplingPoint;
+
     void Awake()
     {
         Rigidbody rb = GetComponent<Rigidbody>();

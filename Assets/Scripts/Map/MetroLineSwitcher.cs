@@ -18,8 +18,13 @@ public class MetroLineSwitcher : MonoBehaviour
     {
         [Tooltip("ID линии (часть имени после 'Line_', например: Red, Blue, Line1).")]
         public string lineId;
-        [Tooltip("Префаб поезда для этой линии.")]
+        [Tooltip("Префаб головного поезда для этой линии/цвета.")]
         public GameObject trainPrefab;
+        [Tooltip("Префаб вагона, соответствующий этому типу/цвету головного поезда.")]
+        public GameObject wagonPrefab;
+        [Tooltip("Сколько одинаковых вагонов создать и прицепить к этому головному поезду.")]
+        [Min(0)]
+        public int wagonCount;
     }
 
     [Header("References")]
@@ -52,6 +57,11 @@ public class MetroLineSwitcher : MonoBehaviour
     [SerializeField] private bool destroyPreviousTrain = true;
     [Tooltip("Родитель для поездов. Если пусто — создаётся автоматически 'MetroTrains'.")]
     [SerializeField] private Transform trainRoot;
+
+    [Header("Wagons")]
+    [Tooltip("Расстояние между центрами TrainCar, если у сцепки не назначены обе точки (метры).")]
+    [Min(0.1f)]
+    [SerializeField] private float fallbackWagonSpacing = 12f;
 
     [Header("Debug")]
     [SerializeField] private bool logVerbose = true;
@@ -147,21 +157,49 @@ public class MetroLineSwitcher : MonoBehaviour
 
     public GameObject GetTrainPrefabForLine(string lineId)
     {
+        if (TryGetLineTrainEntry(lineId, out LineTrainPrefab entry) && entry.trainPrefab != null)
+            return entry.trainPrefab;
+
+        return fallbackTrainPrefab;
+    }
+
+    /// <summary>Префаб вагона, соответствующий головному поезду выбранной линии/цвета.</summary>
+    public GameObject GetWagonPrefabForLine(string lineId)
+    {
+        return TryGetLineTrainEntry(lineId, out LineTrainPrefab entry)
+            ? entry.wagonPrefab
+            : null;
+    }
+
+    /// <summary>Количество вагонов для головного поезда выбранной линии/цвета.</summary>
+    public int GetWagonCountForLine(string lineId)
+    {
+        return TryGetLineTrainEntry(lineId, out LineTrainPrefab entry)
+            ? Mathf.Max(0, entry.wagonCount)
+            : 0;
+    }
+
+    private bool TryGetLineTrainEntry(string lineId, out LineTrainPrefab result)
+    {
         if (!string.IsNullOrWhiteSpace(lineId) && lineTrainPrefabs != null)
         {
             string trimmedId = lineId.Trim();
             for (int i = 0; i < lineTrainPrefabs.Count; i++)
             {
-                var entry = lineTrainPrefabs[i];
-                if (entry.trainPrefab == null || string.IsNullOrWhiteSpace(entry.lineId))
+                LineTrainPrefab entry = lineTrainPrefabs[i];
+                if (string.IsNullOrWhiteSpace(entry.lineId))
                     continue;
 
                 if (string.Equals(entry.lineId.Trim(), trimmedId, StringComparison.OrdinalIgnoreCase))
-                    return entry.trainPrefab;
+                {
+                    result = entry;
+                    return true;
+                }
             }
         }
 
-        return fallbackTrainPrefab;
+        result = default;
+        return false;
     }
 
     public void SwitchToLine(string lineId)
@@ -289,6 +327,10 @@ public class MetroLineSwitcher : MonoBehaviour
         var go = Instantiate(prefabToSpawn, marker.transform.position, marker.transform.rotation, root);
         go.name = $"Train_{lineId}_{trainDirection}";
 
+        // Вагоны создаются до Start() у TrainMovement нового экземпляра,
+        // поэтому TrainMovement сможет собрать весь состав из дочерних TrainCar.
+        SpawnWagons(go, lineId);
+
         CurrentTrain = go;
         CurrentTrainMarker = marker;
 
@@ -297,6 +339,118 @@ public class MetroLineSwitcher : MonoBehaviour
 
         OnTrainSpawned?.Invoke(go, marker);
         return go;
+    }
+
+    private void SpawnWagons(GameObject train, string lineId)
+    {
+        if (train == null)
+            return;
+
+        GameObject wagonPrefab = GetWagonPrefabForLine(lineId);
+        int wagonCount = GetWagonCountForLine(lineId);
+
+        if (wagonCount <= 0)
+        {
+            if (logVerbose)
+                Debug.Log($"[MetroLineSwitcher] Для линии '{lineId}' задано 0 дополнительных вагонов.", train);
+            return;
+        }
+
+        if (wagonPrefab == null)
+        {
+            Debug.LogWarning(
+                $"[MetroLineSwitcher] Для линии '{lineId}' задано количество вагонов {wagonCount}, " +
+                "но не назначен Wagon Prefab в соответствующей записи Line Train Prefabs.",
+                this);
+            return;
+        }
+
+        TrainMovement movement = train.GetComponent<TrainMovement>();
+        if (movement == null)
+        {
+            Debug.LogWarning(
+                $"[MetroLineSwitcher] На префабе поезда '{train.name}' не найден TrainMovement. Вагоны не созданы.",
+                train);
+            return;
+        }
+
+        // Последний TrainCar в исходном префабе — точка, к которой прицепляем первый новый вагон.
+        TrainCar[] existingCars = train.GetComponentsInChildren<TrainCar>(true);
+        if (existingCars.Length == 0)
+        {
+            Debug.LogWarning(
+                $"[MetroLineSwitcher] На префабе головного поезда '{train.name}' не найден TrainCar. Вагоны не созданы.",
+                train);
+            return;
+        }
+
+        TrainCar previousCar = existingCars[existingCars.Length - 1];
+        int spawnedCount = 0;
+
+        for (int i = 0; i < wagonCount; i++)
+        {
+            GameObject wagonObject = Instantiate(
+                wagonPrefab,
+                previousCar.transform.position,
+                previousCar.transform.rotation,
+                train.transform);
+
+            wagonObject.name = $"{wagonPrefab.name}_{i + 1}";
+
+            TrainCar wagonCar = wagonObject.GetComponent<TrainCar>();
+            if (wagonCar == null)
+                wagonCar = wagonObject.GetComponentInChildren<TrainCar>(true);
+
+            if (wagonCar == null)
+            {
+                Debug.LogWarning(
+                    $"[MetroLineSwitcher] На префабе вагона '{wagonPrefab.name}' не найден TrainCar. " +
+                    $"Создание вагона №{i + 1} отменено.",
+                    wagonObject);
+                DestroySafe(wagonObject);
+                continue;
+            }
+
+            PositionWagonBehind(previousCar, wagonObject, wagonCar);
+
+            // Строим последовательную цепочку сцепки: голова -> вагон 1 -> вагон 2 -> ...
+            previousCar.attachedRearCar = wagonCar;
+            wagonCar.ParentTrain = movement;
+            movement.RegisterSpawnedCar(wagonCar);
+
+            previousCar = wagonCar;
+            spawnedCount++;
+        }
+
+        if (logVerbose)
+            Debug.Log(
+                $"[MetroLineSwitcher] Для линии '{lineId}' создано и добавлено в состав вагонов: {spawnedCount}/{wagonCount}.",
+                train);
+    }
+
+    private void PositionWagonBehind(TrainCar previousCar, GameObject wagonObject, TrainCar wagonCar)
+    {
+        Transform rearPoint = previousCar.RearCouplingPoint;
+        Transform frontPoint = wagonCar.FrontCouplingPoint;
+
+        if (rearPoint != null && frontPoint != null)
+        {
+            // Совмещаем заднюю сцепку предыдущего вагона с передней сцепкой нового.
+            wagonObject.transform.position += rearPoint.position - frontPoint.position;
+        }
+        else
+        {
+            // Если точки сцепки не заданы, используем заданное расстояние между центрами.
+            float spacing = Mathf.Max(0.1f, fallbackWagonSpacing);
+            Vector3 targetPosition = previousCar.transform.position -
+                                     previousCar.transform.forward * spacing;
+            wagonObject.transform.position += targetPosition - wagonCar.transform.position;
+
+            Debug.LogWarning(
+                $"[MetroLineSwitcher] У '{previousCar.name}' или '{wagonCar.name}' не назначены обе точки сцепки. " +
+                $"Использовано расстояние {spacing:F1} м.",
+                wagonObject);
+        }
     }
 
     public void ClearAllTrains()
@@ -446,7 +600,7 @@ public class MetroLineSwitcherEditor : Editor
 
         EditorGUILayout.HelpBox(
             "Оставляет включённой только одну линию (Line_*) и спавнит поезд на заданном маркере.\n" +
-            "Для каждой линии можно задать свой префаб поезда в 'Line Train Prefabs' (с откатом на Fallback Train Prefab).\n" +
+            "В каждой записи 'Line Train Prefabs' задаются головной поезд, соответствующий ему префаб вагона и количество вагонов.\n" +
             "Direction: Forward — по 'Markers', Reverse — по 'MarkersReverse'.",
             MessageType.Info);
 
