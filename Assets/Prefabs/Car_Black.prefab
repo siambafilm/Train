@@ -45,6 +45,7 @@ GameObject:
   - component: {fileID: 277584074661428079}
   - component: {fileID: 75883794179894383}
   - component: {fileID: 8515275576212356908}
+  - component: {fileID: 2469779299354723456}
   m_Layer: 0
   m_Name: Car_Black
   m_TagString: Untagged
@@ -191,6 +192,49 @@ MonoBehaviour:
   rearCouplingPoint: {fileID: 4399696519643990734}
   frontCouplingPoint: {fileID: 8648761183464249674}
   attachedRearCar: {fileID: 0}
+--- !u!114 &2469779299354723456
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4097702966571593177}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fc1356e0113c4a94c9dc1ac160431a22, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::DoorAnimator
+  leftSide:
+    leaves:
+    - leaf: {fileID: 2419821933557556403}
+      phase1Offset: {x: -0.39, y: 0, z: 0}
+      phase2Offset: {x: 0, y: 0, z: -2.85}
+    - leaf: {fileID: 6398412636521535403}
+      phase1Offset: {x: -0.39, y: 0, z: 0}
+      phase2Offset: {x: 0, y: 0, z: 2.85}
+    - leaf: {fileID: 1531683256101638035}
+      phase1Offset: {x: -0.39, y: 0, z: 0}
+      phase2Offset: {x: 0, y: 0, z: -2.85}
+    - leaf: {fileID: 44532061601409351}
+      phase1Offset: {x: -0.39, y: 0, z: 0}
+      phase2Offset: {x: 0, y: 0, z: 2.85}
+    phase1Split: 0.5
+  rightSide:
+    leaves:
+    - leaf: {fileID: 1276725290305493766}
+      phase1Offset: {x: 0.58, y: 0, z: 0}
+      phase2Offset: {x: 0, y: 0, z: -2.85}
+    - leaf: {fileID: 8554224740196190993}
+      phase1Offset: {x: 0.58, y: 0, z: 0}
+      phase2Offset: {x: 0, y: 0, z: 2.85}
+    - leaf: {fileID: 8287889677448214090}
+      phase1Offset: {x: 0.58, y: 0, z: 0}
+      phase2Offset: {x: 0, y: 0, z: -2.85}
+    - leaf: {fileID: 1033034898899933240}
+      phase1Offset: {x: 0.58, y: 0, z: 0}
+      phase2Offset: {x: 0, y: 0, z: 2.85}
+    phase1Split: 0.5
+  animationSpeed: 3
 --- !u!1 &7938182611780177317
 GameObject:
   m_ObjectHideFlags: 0
@@ -291,8 +335,48 @@ PrefabInstance:
     m_AddedGameObjects: []
     m_AddedComponents: []
   m_SourcePrefab: {fileID: 100100000, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+--- !u!4 &44532061601409351 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 5242194089650449785, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+  m_PrefabInstance: {fileID: 5214665258670113854}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &1033034898899933240 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 5046324789981568006, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+  m_PrefabInstance: {fileID: 5214665258670113854}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &1276725290305493766 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 6478956445914160952, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+  m_PrefabInstance: {fileID: 5214665258670113854}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &1531683256101638035 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 6710248696035953581, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+  m_PrefabInstance: {fileID: 5214665258670113854}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &2419821933557556403 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -1600227750747053939, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+  m_PrefabInstance: {fileID: 5214665258670113854}
+  m_PrefabAsset: {fileID: 0}
 --- !u!4 &5752379931047175125 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+  m_PrefabInstance: {fileID: 5214665258670113854}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &6398412636521535403 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 1195015242588279701, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+  m_PrefabInstance: {fileID: 5214665258670113854}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &8287889677448214090 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 4276811802386838132, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
+  m_PrefabInstance: {fileID: 5214665258670113854}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &8554224740196190993 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -4690357756239360209, guid: a54082b52c2fcf343815f5285d1917bb, type: 3}
   m_PrefabInstance: {fileID: 5214665258670113854}
   m_PrefabAsset: {fileID: 0}
