@@ -50,6 +50,22 @@ public class MetroMapBuilder : MonoBehaviour
     [Min(0.01f)]
     [SerializeField] private float minTunnelLength = 0.5f;
 
+    [Header("Segment Overlap (auto gap closing)")]
+    [Tooltip("Удлинять сегменты, чтобы перекрывать щель на внешней стороне поворота.")]
+    [SerializeField] private bool enableSegmentOverlap = true;
+
+    [Tooltip("Дополнительный запас к рассчитанному перекрытию (м).")]
+    [Min(0f)]
+    [SerializeField] private float overlapMargin = 0.03f;
+
+    [Tooltip("Радиус тоннеля, если не удалось измерить его из префаба.")]
+    [Min(0f)]
+    [SerializeField] private float overlapFallbackRadius = 0.5f;
+
+    [Tooltip("Максимальное удлинение сегмента в долях его длины.")]
+    [Range(0f, 1f)]
+    [SerializeField] private float overlapMaxLengthFraction = 0.5f;
+
     [Header("Anchors (опционально)")]
     [Tooltip("Имя дочернего объекта префаба станции/депо — точка ВХОДА рельса.")]
     [SerializeField] private string anchorEntryName = "RailEntryAnchor";
@@ -115,6 +131,7 @@ public class MetroMapBuilder : MonoBehaviour
     private readonly Dictionary<string, Color> colorMap = new();
     private readonly Dictionary<string, int> lineHeights = new();
     private readonly Dictionary<GameObject, float> measuredLengths = new();
+    private readonly Dictionary<GameObject, float> measuredRadii    = new();
 
     // ---------------- Lifecycle ----------------
 
@@ -128,6 +145,7 @@ public class MetroMapBuilder : MonoBehaviour
     {
         ClearExisting();
         measuredLengths.Clear();
+        measuredRadii.Clear();
         if (!LoadData()) return;
         ParseColors();
         AssignHeights();
@@ -366,6 +384,32 @@ public class MetroMapBuilder : MonoBehaviour
 
         measuredLengths[prefab] = sizeZ;
         return sizeZ;
+    }
+
+    private float MeasurePrefabRadius(GameObject prefab)
+    {
+        if (prefab == null) return 0f;
+        if (measuredRadii.TryGetValue(prefab, out float cached)) return cached;
+
+        var temp = Instantiate(prefab);
+        temp.transform.position = Vector3.zero;
+        temp.transform.rotation = Quaternion.identity;
+        temp.transform.localScale = Vector3.one;
+
+        var renderers = temp.GetComponentsInChildren<Renderer>();
+        float radius = 0f;
+        if (renderers.Length > 0)
+        {
+            Bounds b = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+            radius = Mathf.Max(b.extents.x, b.extents.y);
+        }
+
+        if (Application.isPlaying) Destroy(temp);
+        else DestroyImmediate(temp);
+
+        measuredRadii[prefab] = radius;
+        return radius;
     }
 
     private LineContext MakeContext(LineData line)
@@ -736,20 +780,72 @@ public class MetroMapBuilder : MonoBehaviour
         }
     }
 
-    /// <summary>Ресемплит путь на равные сегменты и спавнит их как сегменты тоннеля.</summary>
+    /// <summary>
+    /// Ресемплит путь на равные сегменты и спавнит их как сегменты тоннеля.
+    /// При включённом overlap каждый сегмент немного продлевается вперёд,
+    /// чтобы перекрывать клин на внешней стороне стыка.
+    /// </summary>
     private void SpawnTunnelAlong(List<Vector3> path, LineContext ctx, Transform parent)
     {
         var segs = ResampleToSegments(path, ctx.tunnelSegmentLength);
-        for (int k = 0; k < segs.Count - 1; k++)
+        int n = segs.Count - 1;
+        if (n < 1) return;
+
+        // Радиус тоннеля для расчёта перекрытия
+        float radius = 0f;
+        if (enableSegmentOverlap)
+        {
+            var tunPrefab = ResolvePrefab(ctx.ov, "tunnelSegment");
+            radius = MeasurePrefabRadius(tunPrefab);
+            if (radius < 0.001f) radius = overlapFallbackRadius;
+        }
+
+        // Направления сегментов — для расчёта углов между соседями
+        var dirs = new Vector3[n];
+        for (int k = 0; k < n; k++)
+        {
+            Vector3 d = segs[k + 1] - segs[k];
+            dirs[k] = d.sqrMagnitude > 0.0001f ? d.normalized : Vector3.forward;
+        }
+
+        for (int k = 0; k < n; k++)
         {
             Vector3 a = segs[k];
             Vector3 b = segs[k + 1];
             Vector3 d = b - a;
             float len = d.magnitude;
             if (len < 0.001f) continue;
+            Vector3 dir = d / len;
+
+            // Продлеваем ТОЛЬКО вперёд: на внешней стороне это закрывает клин,
+            // на внутренней — «утопает» в следующем сегменте и не видно.
+            float extEnd = 0f;
+            if (enableSegmentOverlap && radius > 0.0001f && k < n - 1)
+                extEnd = ComputeOverlapExt(dirs[k], dirs[k + 1], radius, len);
+
             SpawnTunnelSegment(ctx, a, b,
-                Quaternion.LookRotation(d / len, Vector3.up), len, parent);
+                Quaternion.LookRotation(dir, Vector3.up),
+                extEnd, parent);
         }
+    }
+
+    /// <summary>
+    /// Величина, на которую нужно продлить текущий сегмент вперёд,
+    /// чтобы перекрыть зазор в стыке с углом θ между направлениями.
+    /// </summary>
+    private float ComputeOverlapExt(Vector3 dPrev, Vector3 dNext, float radius, float segLen)
+    {
+        float theta = Vector3.Angle(dPrev, dNext) * Mathf.Deg2Rad;
+        if (theta < 0.001f) return 0f;                    // прямо — не нужно
+        theta = Mathf.Min(theta, 150f * Mathf.Deg2Rad);   // защита от бесконечности
+
+        float ext = radius * Mathf.Tan(theta * 0.5f) + overlapMargin;
+
+        // Ограничение, чтобы на очень резких углах не вылезало слишком далеко
+        float maxExt = segLen * overlapMaxLengthFraction;
+        if (ext > maxExt) ext = maxExt;
+        if (ext < 0f)      ext = 0f;
+        return ext;
     }
 
     private static Vector3 HermitePoint(Vector3 p0, Vector3 m0, Vector3 p1, Vector3 m1, float s)
@@ -823,29 +919,40 @@ public class MetroMapBuilder : MonoBehaviour
         return result;
     }
 
-    private void SpawnTunnelSegment(LineContext ctx, Vector3 a, Vector3 b, Quaternion rot, float len, Transform parent)
+    private void SpawnTunnelSegment(LineContext ctx, Vector3 a, Vector3 b,
+        Quaternion rot, float extEnd, Transform parent)
     {
         var prefab = ResolvePrefab(ctx.ov, "tunnelSegment");
+
+        Vector3 d = b - a;
+        float len = d.magnitude;
+        if (len < 0.0001f) return;
+        Vector3 dir = d / len;
+
+        // Визуальные концы сегмента с учётом перекрытия
+        Vector3 visA   = a;
+        Vector3 visB   = b + dir * extEnd;
+        float   visLen = len + extEnd;
 
         Vector3 spawnPos;
         switch (tunnelPivot)
         {
-            case TunnelPivot.Start: spawnPos = a; break;
-            case TunnelPivot.End:   spawnPos = b; break;
-            default:                spawnPos = (a + b) * 0.5f; break;
+            case TunnelPivot.Start: spawnPos = visA;                  break;
+            case TunnelPivot.End:   spawnPos = visB;                  break;
+            default:                spawnPos = (visA + visB) * 0.5f;  break;
         }
 
-        var go = SpawnOrFallback(prefab, spawnPos, rot, $"Tunnel_{ctx.line.id}", len, parent);
+        var go = SpawnOrFallback(prefab, spawnPos, rot, $"Tunnel_{ctx.line.id}", visLen, parent);
         if (go == null) return;
 
-        if (prefab != null && len > 0.0001f)
+        if (prefab != null && visLen > 0.0001f)
         {
             float prefabScaleZ = prefab.transform.localScale.z;
             float baseLen = ctx.tunnelSegmentLength * prefabScaleZ;
             if (baseLen > 0.0001f)
             {
                 var sc = go.transform.localScale;
-                sc.z *= len / baseLen;
+                sc.z *= visLen / baseLen;
                 go.transform.localScale = sc;
             }
         }

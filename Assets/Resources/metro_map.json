@@ -3,7 +3,7 @@
   "schematicScale": 5,
   "heightStep": 300.0,
   "trackSpacing": 10.0,
-  "tunnelSegmentLength": 35.0,
+  "tunnelSegmentLength": 20.0,
   "smoothingSubdivisions": 10,
   "depotOffset": 1000.0,
   "stationLength": 210,
