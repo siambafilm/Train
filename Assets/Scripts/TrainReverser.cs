@@ -16,6 +16,13 @@ public class TrainReverser : MonoBehaviour
     public static int Direction = 0;
     public static string ReverserMode = "НЕЙТРАЛЬ";
 
+    private Quaternion initialLocalRotation;
+
+    void Start()
+    {
+        initialLocalRotation = transform.localRotation;
+    }
+
     public void ChangeReverserPosition(int direction)
     {
         int newPosition = Mathf.Clamp(currentReverserPosition + direction, -1, 1);
@@ -37,7 +44,9 @@ public class TrainReverser : MonoBehaviour
     private void UpdateReverserLogic()
     {
         Direction = currentReverserPosition;
-        transform.localRotation = Quaternion.Euler(0, currentReverserPosition * rotationAngle, 0);
+
+        float angle = currentReverserPosition * rotationAngle;
+        transform.localRotation = initialLocalRotation * Quaternion.AngleAxis(angle, Vector3.up);
 
         switch (currentReverserPosition)
         {
