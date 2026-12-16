@@ -10,6 +10,13 @@ public class TrainLever : MonoBehaviour
     public float currentSpeed = 0f;
     public float maxSpeed = 80f;
 
+    [Header("Точка и ось вращения")]
+    [SerializeField] private Transform pivotPoint;
+    [SerializeField] private Vector3 rotationAxis = Vector3.right; // локальная ось X
+
+    private Vector3 initialLocalPosition;
+    private Quaternion initialLocalRotation;
+
     // Статические поля — доступны из других скриптов
     public static float Speed = 0f;
     public static string LeverMode = "ВЫБЕГ";
@@ -24,6 +31,12 @@ public class TrainLever : MonoBehaviour
             Instance = this;
         else
             Debug.LogWarning("[TrainLever] Обнаружено несколько TrainLever на сцене!");
+    }
+
+    void Start()
+    {
+        initialLocalPosition = transform.localPosition;
+        initialLocalRotation = transform.localRotation;
     }
 
     // Находим общее количество прицепленных вагонов в цепочке
@@ -134,6 +147,22 @@ public class TrainLever : MonoBehaviour
     private void UpdateLeverVisual()
     {
         float targetAngle = currentPosition * angleStep;
-        transform.localRotation = Quaternion.Euler(targetAngle, 0, 0);
+
+        // Возвращаем рычаг в исходное локальное состояние перед расчётом нового угла
+        transform.localPosition = initialLocalPosition;
+        transform.localRotation = initialLocalRotation;
+
+        if (pivotPoint != null)
+        {
+            // Переводим локальную ось пивота в мировые координаты для RotateAround
+            Vector3 worldAxis = pivotPoint.TransformDirection(rotationAxis.normalized);
+            transform.RotateAround(pivotPoint.position, worldAxis, targetAngle);
+        }
+        else
+        {
+            // Запасной вариант, если точка опоры не назначена
+            transform.localRotation = initialLocalRotation *
+                Quaternion.AngleAxis(targetAngle, rotationAxis.normalized);
+        }
     }
 }
