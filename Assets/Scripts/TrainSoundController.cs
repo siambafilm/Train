@@ -1,26 +1,14 @@
 using UnityEngine;
 
-/// <summary>
-/// Контроллер звука движения поезда — ДВА слоя + реакция на timeScale:
-///   1) Idle  (Resources/TrainIdle)  — тихий гул на остановке
-///   2) Move  (Resources/TrainSound) — основной гул/накат при движении
-///
-/// При Time.timeScale &lt; 1 звук «замедляется» (питч вниз пропорционально timeScale).
-/// При Time.timeScale == 0 (пауза) звук плавно затихает до нуля и возвращается при снятии паузы.
-/// Компонент и AudioSource'ы создаются автоматически из кода.
-/// </summary>
 [DisallowMultipleComponent]
 public class TrainSoundController : MonoBehaviour
 {
     [Header("Ресурсы звуков (папка Resources, без расширения)")]
-    [Tooltip("Тихий гул на холостом ходу / при остановке.")]
     [SerializeField] private string idleResourceName = "TrainIdle";
-    [Tooltip("Основной звук при движении.")]
     [SerializeField] private string moveResourceName = "TrainSound";
 
     [Header("Громкость — IDLE слой")]
     [Range(0f, 1f)] [SerializeField] private float idleVolumeAtStop = 0.5f;
-    [Tooltip("Громкость idle-слоя на полном ходу (0 = полностью уходит).")]
     [Range(0f, 1f)] [SerializeField] private float idleVolumeWhileMoving = 0.15f;
     [SerializeField] private float idlePitch = 1f;
 
@@ -40,14 +28,12 @@ public class TrainSoundController : MonoBehaviour
     [SerializeField] private float volumeLerpSpeed = 5f;
     [SerializeField] private float pitchLerpSpeed = 5f;
 
-    [Header("Замедление звука при low timeScale (slow-mo)")]
-    [Tooltip("Минимальный множитель питча при timeScale → 0. 1 = звук не замедляется. " +
-             "0.35 ≈ в 2.8 раза медленнее на минимуме.")]
-    [Range(0.05f, 1f)]
-    [SerializeField] private float slowMoMinPitchMul = 0.35f;
+    [Header("Замедление звука при low timeScale (slow-mo карты)")]
+    [Tooltip("Минимальный множитель питча при timeScale → 0. 1 = звук не замедляется.")]
+    [Range(0.05f, 1f)] [SerializeField] private float slowMoMinPitchMul = 0.35f;
 
     [Header("Пауза")]
-    [Tooltip("Скорость затухания звука при паузе (1/сек, unscaled). Больше = быстрее.")]
+    [Tooltip("Скорость затухания громкости при паузе (1/сек, unscaled).")]
     [SerializeField] private float pauseFadeSpeed = 8f;
 
     [Header("3D-звук (0 = полностью 2D)")]
@@ -58,16 +44,19 @@ public class TrainSoundController : MonoBehaviour
     private AudioSource _idleSource;
     private AudioSource _moveSource;
 
-    // Базовые целевые значения, вычисляемые в SetSpeed (БЕЗ модуляции timeScale)
     private float _baseIdleVol;
     private float _baseMoveVol;
     private float _baseMovePitch;
 
-    // Текущие сглаженные значения (после модуляции timeScale)
     private float _idleCurVol;
     private float _moveCurVol;
     private float _idleCurPitch = 1f;
     private float _moveCurPitch = 1f;
+
+    // === Защита от рестарта ===
+    private bool _idleStarted;   // Play() вызывался? (второй раз — нельзя)
+    private bool _moveStarted;
+    private float _lastTimeScale = 1f; // для детекта перехода игра↔пауза
 
     private float _nextRetryTime;
 
@@ -105,8 +94,7 @@ public class TrainSoundController : MonoBehaviour
         if (_moveSource != null && _moveSource.clip == null)
             _moveSource.clip = LoadClip(moveResourceName);
 
-        // Fallback: если одного из клипов нет — используем другой,
-        // чтобы поезд всё равно был слышен.
+        // Fallback: если одного клипа нет — используем другой, чтобы поезд был слышен.
         if (_idleSource.clip == null && _moveSource.clip != null)
             _idleSource.clip = _moveSource.clip;
         if (_moveSource.clip == null && _idleSource.clip != null)
@@ -116,7 +104,6 @@ public class TrainSoundController : MonoBehaviour
     private AudioClip LoadClip(string clipName)
     {
         if (string.IsNullOrWhiteSpace(clipName)) return null;
-
         var c = Resources.Load<AudioClip>(clipName);
         if (c == null) c = Resources.Load<AudioClip>("TrainSounds/" + clipName);
         if (c == null) c = Resources.Load<AudioClip>("Audio/" + clipName);
@@ -125,8 +112,8 @@ public class TrainSoundController : MonoBehaviour
     }
 
     /// <summary>
-    /// Установить скорость в км/ч. Вызывается каждый кадр из TrainMovement,
-    /// OpposingTrainController или OppositeTrainDirector.
+    /// Установить скорость в км/ч. Вызывается каждый кадр из TrainMovement /
+    /// OpposingTrainController / OppositeTrainDirector.
     /// </summary>
     public void SetSpeed(float speedKmh)
     {
@@ -148,8 +135,7 @@ public class TrainSoundController : MonoBehaviour
     {
         if (_idleSource == null || _moveSource == null) return;
 
-        // Периодически пытаемся дозагрузить клипы, если их ещё нет.
-        // Используем unscaledTime — чтобы попытка работала и на паузе.
+        // Периодически пробуем дозагрузить клипы
         if ((_idleSource.clip == null || _moveSource.clip == null) && Time.unscaledTime >= _nextRetryTime)
         {
             _nextRetryTime = Time.unscaledTime + 1f;
@@ -157,65 +143,89 @@ public class TrainSoundController : MonoBehaviour
         }
 
         float ts = Time.timeScale;
-        bool paused = ts < 0.0001f;
-        float dt = Time.unscaledDeltaTime; // unscaled, чтобы фейд работал и при ts=0
+        bool paused    = ts < 0.0001f;
+        bool wasPaused = _lastTimeScale < 0.0001f;
+        float dt = Time.unscaledDeltaTime;
 
+        // =====================================================================
+        //  ПАУЗА: физически Pause() / UnPause() — позиция в клипе сохраняется.
+        // =====================================================================
+        if (paused && !wasPaused)
+        {
+            if (_idleStarted) _idleSource.Pause();
+            if (_moveStarted) _moveSource.Pause();
+        }
+        else if (!paused && wasPaused)
+        {
+            if (_idleStarted) _idleSource.UnPause();
+            if (_moveStarted) _moveSource.UnPause();
+        }
+        _lastTimeScale = ts;
+
+        // =====================================================================
+        //  ЦЕЛЕВЫЕ ЗНАЧЕНИЯ
+        // =====================================================================
         float idleVolTarget, moveVolTarget, idlePitchTarget, movePitchTarget;
+        float volSpeed;
 
         if (paused)
         {
-            // ПАУЗА: затихаем до нуля. Питч не трогаем — вернётся прежним.
-            idleVolTarget = 0f;
-            moveVolTarget = 0f;
+            // На паузе — громкость в 0 (плавно), питч не трогаем
+            idleVolTarget  = 0f;
+            moveVolTarget  = 0f;
             idlePitchTarget = _idleCurPitch;
             movePitchTarget = _moveCurPitch;
+            volSpeed = pauseFadeSpeed;
         }
         else
         {
-            // SLOW-MO: питч пропорционален timeScale (с клампом по минимуму)
-            float slowMo;
-            if (ts >= 1f)
-            {
-                slowMo = 1f;
-            }
-            else
-            {
-                slowMo = Mathf.Clamp(ts, slowMoMinPitchMul, 1f);
-            }
+            // Slow-mo: питч пропорционален timeScale (клампится по минимуму)
+            float slowMo = ts >= 1f ? 1f : Mathf.Clamp(ts, slowMoMinPitchMul, 1f);
 
-            idleVolTarget = _baseIdleVol;
-            moveVolTarget = _baseMoveVol;
+            idleVolTarget  = _baseIdleVol;
+            moveVolTarget  = _baseMoveVol;
             idlePitchTarget = idlePitch * slowMo;
             movePitchTarget = _baseMovePitch * slowMo;
+            volSpeed = volumeLerpSpeed;
         }
 
-        float volSpeed = paused ? pauseFadeSpeed : volumeLerpSpeed;
-
-        _idleCurVol = Mathf.Lerp(_idleCurVol, idleVolTarget, dt * volSpeed);
-        _moveCurVol = Mathf.Lerp(_moveCurVol, moveVolTarget, dt * volSpeed);
+        // =====================================================================
+        //  СГЛАЖИВАНИЕ
+        // =====================================================================
+        _idleCurVol   = Mathf.Lerp(_idleCurVol,   idleVolTarget,   dt * volSpeed);
+        _moveCurVol   = Mathf.Lerp(_moveCurVol,   moveVolTarget,   dt * volSpeed);
         _idleCurPitch = Mathf.Lerp(_idleCurPitch, idlePitchTarget, dt * pitchLerpSpeed);
         _moveCurPitch = Mathf.Lerp(_moveCurPitch, movePitchTarget, dt * pitchLerpSpeed);
 
+        // =====================================================================
+        //  ПРИМЕНЕНИЕ
+        // =====================================================================
         if (_idleSource.clip != null)
         {
             _idleSource.volume = _idleCurVol;
-            _idleSource.pitch = _idleCurPitch;
-            if (!_idleSource.isPlaying && _idleCurVol > 0.001f)
-                _idleSource.Play();
+            _idleSource.pitch  = _idleCurPitch;
         }
-
         if (_moveSource.clip != null)
         {
             _moveSource.volume = _moveCurVol;
-            _moveSource.pitch = _moveCurPitch;
-            if (!_moveSource.isPlaying && _moveCurVol > 0.001f)
-                _moveSource.Play();
+            _moveSource.pitch  = _moveCurPitch;
+        }
+
+        // =====================================================================
+        //  СТАРТ — Play() ровно ОДИН раз. Никаких перезапусков.
+        // =====================================================================
+        if (!_idleStarted && _idleSource.clip != null && _idleCurVol > 0.001f)
+        {
+            _idleSource.Play();
+            _idleStarted = true;
+        }
+        if (!_moveStarted && _moveSource.clip != null && _moveCurVol > 0.001f)
+        {
+            _moveSource.Play();
+            _moveStarted = true;
         }
     }
 
-    /// <summary>
-    /// Автоматически вешает контроллер на объект (или находит уже существующий).
-    /// </summary>
     public static TrainSoundController EnsureOn(GameObject go)
     {
         if (go == null) return null;
