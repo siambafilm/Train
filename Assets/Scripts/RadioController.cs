@@ -8,6 +8,14 @@ using UnityEngine.UI;
 [DisallowMultipleComponent]
 public class RadioController : MonoBehaviour
 {
+    public enum ScreenCorner
+    {
+        TopRight,
+        BottomRight,
+        TopLeft,
+        BottomLeft,
+    }
+
     [Serializable]
     public class RadioStation
     {
@@ -31,6 +39,7 @@ public class RadioController : MonoBehaviour
     [SerializeField] private KeyCode switchKey = KeyCode.Tab;
 
     [Header("UI")]
+    [SerializeField] private ScreenCorner corner = ScreenCorner.BottomRight;
     [SerializeField] private Vector2 uiMargin = new Vector2(24, 24);
     [SerializeField] private float uiWidth = 280f;
     [SerializeField] private float uiHeight = 52f;
@@ -341,10 +350,8 @@ public class RadioController : MonoBehaviour
         var rootRect = canvasGO.GetComponent<RectTransform>();
 
         container = NewRect("Container", rootRect);
-        container.anchorMin = container.anchorMax = new Vector2(1f, 1f);
-        container.pivot = new Vector2(1f, 1f);
         container.sizeDelta = new Vector2(uiWidth, uiHeight);
-        container.anchoredPosition = new Vector2(-uiMargin.x, -uiMargin.y);
+        ApplyCorner(container);
 
         containerGroup = container.gameObject.AddComponent<CanvasGroup>();
         containerGroup.alpha = 1f;
@@ -357,15 +364,12 @@ public class RadioController : MonoBehaviour
         bgImg.color = uiBackgroundColor;
         bgImg.raycastTarget = false;
 
-        var borderRT = NewRect("BorderTop", container);
-        borderRT.anchorMin = new Vector2(0f, 1f);
-        borderRT.anchorMax = new Vector2(1f, 1f);
-        borderRT.pivot = new Vector2(0.5f, 1f);
+        var borderRT = NewRect("Border", container);
         borderRT.sizeDelta = new Vector2(0f, 2f);
-        borderRT.anchoredPosition = Vector2.zero;
         var borderImg = borderRT.gameObject.AddComponent<Image>();
         borderImg.color = accentColor;
         borderImg.raycastTarget = false;
+        ApplyBorderCorner(borderRT, borderImg);
 
         maskRect = NewRect("Mask", container);
         maskRect.anchorMin = Vector2.zero;
@@ -423,6 +427,47 @@ public class RadioController : MonoBehaviour
                 });
             }
         }
+    }
+
+    private void ApplyCorner(RectTransform rt)
+    {
+        Vector2 anchor, pivot, offset;
+        switch (corner)
+        {
+            case ScreenCorner.TopRight:
+                anchor = new Vector2(1f, 1f); pivot = new Vector2(1f, 1f);
+                offset = new Vector2(-uiMargin.x, -uiMargin.y);
+                break;
+            case ScreenCorner.BottomRight:
+                anchor = new Vector2(1f, 0f); pivot = new Vector2(1f, 0f);
+                offset = new Vector2(-uiMargin.x,  uiMargin.y);
+                break;
+            case ScreenCorner.TopLeft:
+                anchor = new Vector2(0f, 1f); pivot = new Vector2(0f, 1f);
+                offset = new Vector2( uiMargin.x, -uiMargin.y);
+                break;
+            default: // BottomLeft
+                anchor = new Vector2(0f, 0f); pivot = new Vector2(0f, 0f);
+                offset = new Vector2( uiMargin.x,  uiMargin.y);
+                break;
+        }
+        rt.anchorMin = rt.anchorMax = anchor;
+        rt.pivot = pivot;
+        rt.anchoredPosition = offset;
+    }
+
+    // Акцентная полоска: сверху для верхних углов, снизу для нижних.
+    private void ApplyBorderCorner(RectTransform borderRT, Image borderImg)
+    {
+        bool top = corner == ScreenCorner.TopRight || corner == ScreenCorner.TopLeft;
+
+        borderRT.anchorMin = top ? new Vector2(0f, 1f) : new Vector2(0f, 0f);
+        borderRT.anchorMax = top ? new Vector2(1f, 1f) : new Vector2(1f, 0f);
+        borderRT.pivot     = top ? new Vector2(0.5f, 1f) : new Vector2(0.5f, 0f);
+        borderRT.anchoredPosition = Vector2.zero;
+
+        // Небольшая корректировка цвета не нужна — просто оставляем accentColor.
+        borderImg.color = accentColor;
     }
 
     private RectTransform NewRect(string name, Transform parent)
