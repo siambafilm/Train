@@ -42,7 +42,7 @@ public class MetroNavigator : MonoBehaviour
     [SerializeField] private float fullZoomStep      = 1.15f;
 
     [Tooltip("Стартовый зум большой карты (множитель к fit-scale). 1 = вся карта, 2.5 = крупнее.")]
-    [SerializeField] private float fullInitialZoom   = 2.5f;   // ← НОВОЕ
+    [SerializeField] private float fullInitialZoom   = 2.5f;
 
     [Header("Анимация / замедление")]
     [SerializeField] private float openDuration  = 0.42f;
@@ -63,6 +63,14 @@ public class MetroNavigator : MonoBehaviour
     private float announceCheckInterval = 0.1f;
     [SerializeField, Tooltip("Скорость прокрутки тикера для анонса, px/сек")]
     private float announceTickerSpeed = 400f;
+
+    [Header("Звук анонса станции")]
+    [SerializeField, Tooltip("Клип, проигрываемый при объявлении станции. Если пусто — звука не будет.")]
+    private AudioClip stationAnnounceClip;
+    [SerializeField, Range(0f, 1f), Tooltip("Громкость звука анонса.")]
+    private float stationAnnounceVolume = 1f;
+    [SerializeField, Tooltip("Играть звук, даже если AudioListener на паузе (ignoreListenerPause).")]
+    private bool stationAnnounceIgnoreListenerPause = true;
 
     [Header("Подписи станций")]
     [SerializeField] private bool showStationLabels = true;
@@ -91,8 +99,7 @@ public class MetroNavigator : MonoBehaviour
     private StationData _lastAnnouncedStation;
     private float _lastAnnounceTime = -999f;
     private float _nextAnnounceCheck;
-
-
+    private AudioSource _announceAudioSource;
 
     // ------- Состояние -------
     private MetroMapData data;
@@ -143,6 +150,14 @@ public class MetroNavigator : MonoBehaviour
     {
         if (Instance != null && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
+
+        // Создаём собственный AudioSource для звука анонса, чтобы не зависеть от внешних компонентов.
+        _announceAudioSource = gameObject.AddComponent<AudioSource>();
+        _announceAudioSource.playOnAwake = false;
+        _announceAudioSource.spatialBlend = 0f; // 2D-звук
+        _announceAudioSource.loop = false;
+        _announceAudioSource.volume = Mathf.Clamp01(stationAnnounceVolume);
+        _announceAudioSource.ignoreListenerPause = stationAnnounceIgnoreListenerPause;
     }
 
     private void OnDestroy()
@@ -670,7 +685,7 @@ public class MetroNavigator : MonoBehaviour
         Vector2 endPos  = Vector2.zero;
 
         float startScale = miniFitScale * minimapZoomLevels[Mathf.Clamp(miniZoomIndex, 0, minimapZoomLevels.Length - 1)];
-        
+
         // НОВОЕ: финальный зум = fit-scale * fullInitialZoom
         fullZoom = Mathf.Clamp(fullInitialZoom, fullZoomMin, fullZoomMax);
         float endScale = fullFitScale * fullZoom;
@@ -682,7 +697,7 @@ public class MetroNavigator : MonoBehaviour
         Vector2 psAtStart = GetPlayerSchematicPosition();
         Vector3 rPsStart = startRot * new Vector3(psAtStart.x * startScale, psAtStart.y * startScale, 0f);
         Vector2 startContentPos = -new Vector2(rPsStart.x, rPsStart.y);
-        
+
         // НОВОЕ: финальный центр — не весь mapCenter, а игрок (как в навигаторе после открытия)
         // Если хотите по центру карты — оставьте -mapCenter * endScale
         Vector3 rPsEnd = endRot * new Vector3(psAtStart.x * endScale, psAtStart.y * endScale, 0f);
@@ -894,6 +909,18 @@ public class MetroNavigator : MonoBehaviour
             : string.Format(stationAnnounceFormat, stName);
 
         NewsTicker.Show(msg, 1, announceTickerSpeed);
+
+        // Звук анонса станции
+        PlayStationAnnounceSound();
+    }
+
+    private void PlayStationAnnounceSound()
+    {
+        if (stationAnnounceClip == null) return;
+        if (_announceAudioSource == null) return;
+
+        _announceAudioSource.ignoreListenerPause = stationAnnounceIgnoreListenerPause;
+        _announceAudioSource.PlayOneShot(stationAnnounceClip, Mathf.Clamp01(stationAnnounceVolume));
     }
 
     private void BuildStationLabels()
