@@ -77,7 +77,6 @@ public class OpposingTrainController : MonoBehaviour
     public event Action<OpposingTrainController> OnDepartedStation;
     public event Action<OpposingTrainController> OnCompleted;
 
-    // Путь по маркерам (в направлении движения встречного поезда)
     private readonly List<TrainTrackMarker> routeMarkers = new List<TrainTrackMarker>();
     private readonly List<Vector3> trailPoints = new List<Vector3>();
     private readonly List<float> trailDistances = new List<float>();
@@ -90,7 +89,6 @@ public class OpposingTrainController : MonoBehaviour
     private float segmentLength;
     private float segmentProgress;
 
-    // Точка остановки на станции (дистанция вдоль пути от старта поезда)
     private bool hasStopTarget;
     private float stopTargetPathDistance;
     private float arrivalDelayOffsetSeconds;
@@ -99,6 +97,9 @@ public class OpposingTrainController : MonoBehaviour
 
     private Coroutine stationRoutine;
     private bool initialized;
+
+    // === SOUND ===
+    private TrainSoundController soundController;
 
     private void Awake()
     {
@@ -111,14 +112,14 @@ public class OpposingTrainController : MonoBehaviour
 
     private void Start()
     {
+        // === SOUND ===
+        if (cars.Count > 0 && cars[0] != null)
+            soundController = TrainSoundController.EnsureOn(cars[0].gameObject);
+
         if (!initialized && routeMarkers.Count >= 2)
             InitializeMovement();
     }
 
-    /// <summary>
-    /// Инициализирует встречный поезд на цепочке маркеров.
-    /// Маркеры должны идти в том порядке, в котором едет встречный поезд (обычно от конца к началу по nextBackward или по MarkersReverse).
-    /// </summary>
     public void InitializeRoute(
         IList<TrainTrackMarker> orderedMarkersAlongTravel,
         int startMarkerIndex,
@@ -150,6 +151,10 @@ public class OpposingTrainController : MonoBehaviour
         initialized = true;
         CurrentState = TrainState.Approaching;
 
+        // === SOUND ===
+        if (cars.Count > 0 && cars[0] != null)
+            soundController = TrainSoundController.EnsureOn(cars[0].gameObject);
+
         if (logVerbose)
         {
             Debug.Log($"[OpposingTrainController] Инициализирован '{name}'. Старт с маркера #{startMarkerIndex} " +
@@ -163,7 +168,7 @@ public class OpposingTrainController : MonoBehaviour
             cars.AddRange(GetComponentsInChildren<TrainCar>());
 
         foreach (var c in cars)
-            if (c != null) c.ParentTrain = null; // не вмешиваемся в логику состава игрока
+            if (c != null) c.ParentTrain = null;
 
         carOffsets = new float[cars.Count];
         carOffsets[0] = 0f;
@@ -181,7 +186,6 @@ public class OpposingTrainController : MonoBehaviour
         segmentLength = Mathf.Max(0.001f, Vector3.Distance(pA, pB));
         segmentProgress = 0f;
 
-        // Строим начальный трейл назад по маршруту, чтобы хвостовые вагоны стояли на рельсах
         var backChain = new List<Vector3> { pA };
         float neededBack = trainLength + 5f;
         float accumulated = 0f;
@@ -227,7 +231,6 @@ public class OpposingTrainController : MonoBehaviour
         int stopIdx = routeMarkers.IndexOf(stationStopMarker);
         if (stopIdx < 0)
         {
-            // Ищем ближайший маркер по позиции
             float bestDist = float.MaxValue;
             for (int i = 0; i < routeMarkers.Count; i++)
             {
@@ -248,7 +251,6 @@ public class OpposingTrainController : MonoBehaviour
         stopTargetPathDistance = currentHeadDist + distToStop;
         hasStopTarget = true;
 
-        // Оцениваем базовое время прибытия при крейсерской скорости и добавляем случайный сдвиг (±15 сек)
         float cruiseMps = cruiseSpeedKmh / 3.6f;
         float estimatedTravelTime = cruiseMps > 0.01f ? distToStop / cruiseMps : 0f;
         plannedArrivalTime = Time.time + Mathf.Max(0.5f, estimatedTravelTime + arrivalDelayOffsetSeconds);
@@ -270,6 +272,9 @@ public class OpposingTrainController : MonoBehaviour
         float targetSpeedMps = ComputeDesiredSpeedMps();
         float maxDelta = accelerationMps2 * Time.deltaTime;
         CurrentSpeedMps = Mathf.MoveTowards(CurrentSpeedMps, targetSpeedMps, maxDelta);
+
+        // === SOUND ===
+        if (soundController != null) soundController.SetSpeed(CurrentSpeedMps * 3.6f);
 
         float ds = CurrentSpeedMps * Time.deltaTime;
         if (ds > 0.00001f)
@@ -302,14 +307,12 @@ public class OpposingTrainController : MonoBehaviour
             float headDist = GetCurrentHeadPathDistance();
             float remaining = Mathf.Max(0f, stopTargetPathDistance - headDist);
 
-            // Если задан целевой момент прибытия с рандомным сдвигом — подстраиваем скорость
             if (hasPlannedArrival)
             {
                 float timeLeft = plannedArrivalTime - Time.time;
                 if (timeLeft > 0.25f && remaining > 0.5f)
                 {
                     float requiredSpeed = remaining / timeLeft;
-                    // Ограничиваем разумными рамками (от 25% до 165% крейсерской скорости)
                     cruiseMps = Mathf.Clamp(requiredSpeed, cruiseMps * 0.25f, cruiseMps * 1.65f);
                 }
                 else if (timeLeft <= 0.25f)
@@ -318,7 +321,6 @@ public class OpposingTrainController : MonoBehaviour
                 }
             }
 
-            // Кинематическая дистанция торможения: v^2 / (2 * a)
             float brakingDistance = (CurrentSpeedMps * CurrentSpeedMps) / (2f * Mathf.Max(0.1f, accelerationMps2));
             if (remaining <= brakingDistance + 0.5f)
             {
@@ -392,33 +394,31 @@ public class OpposingTrainController : MonoBehaviour
         CurrentState = TrainState.StoppedAtStation;
         OnArrivedAtStation?.Invoke(this);
 
+        // === SOUND ===
+        if (soundController != null) soundController.SetSpeed(0f);
+
         if (logVerbose)
             Debug.Log($"[OpposingTrainController] '{name}' прибыл на станцию. Открываю двери.", this);
 
-        // 1. Открытие дверей
         CurrentState = TrainState.DoorsOpening;
         SetDoorsState(true);
         if (doorTransitionDuration > 0f)
             yield return new WaitForSeconds(doorTransitionDuration);
 
-        // 2. Посадка / высадка людей (место для вашей реализации)
         CurrentState = TrainState.BoardingAndAlighting;
         StartPassengersLogic();
 
-        // Ожидание перед закрытием дверей (по умолчанию 2.5 минуты = 150 сек)
         float waitAfterDoors = Mathf.Max(0f, dwellDurationSeconds - doorTransitionDuration);
         if (waitAfterDoors > 0f)
             yield return new WaitForSeconds(waitAfterDoors);
 
         StopPassengersLogic();
 
-        // 3. Закрытие дверей
         CurrentState = TrainState.DoorsClosing;
         SetDoorsState(false);
         if (doorTransitionDuration > 0f)
             yield return new WaitForSeconds(doorTransitionDuration);
 
-        // 4. Плавный набор скорости и отправление
         CurrentState = TrainState.Departing;
         OnDepartedStation?.Invoke(this);
 
@@ -428,9 +428,6 @@ public class OpposingTrainController : MonoBehaviour
         stationRoutine = null;
     }
 
-    /// <summary>
-    /// Точка расширения для логики пассажиров (посадка/высадка).
-    /// </summary>
     protected virtual void StartPassengersLogic()
     {
         onPassengersStart?.Invoke();

@@ -186,7 +186,6 @@ public class OppositeTrainDirector : MonoBehaviour
         {
             if (st == null || string.IsNullOrEmpty(st.id)) continue;
 
-            // Берём реальную мировую позицию построенного объекта станции на сцене
             Vector3 stationWorldPos = ResolveStationWorldPosition(lineRoot.transform, line.id, st);
             Vector3 stationXZ = new Vector3(stationWorldPos.x, 0f, stationWorldPos.z);
 
@@ -218,7 +217,6 @@ public class OppositeTrainDirector : MonoBehaviour
 
     private Vector3 ResolveStationWorldPosition(Transform lineRoot, string lineId, StationData st)
     {
-        // Имя совпадает с MetroMapBuilder: Station_{line.id}_{st.id}
         Transform stObj = lineRoot.Find($"Station_{lineId}_{st.id}");
         if (stObj != null)
             return stObj.position;
@@ -254,7 +252,6 @@ public class OppositeTrainDirector : MonoBehaviour
         fwd.Normalize();
 
         Vector3 ext = b.extents;
-        // Проекция полуразмера AABB на направление пути
         return Mathf.Abs(ext.x * fwd.x) + Mathf.Abs(ext.z * fwd.z);
     }
 
@@ -299,14 +296,12 @@ public class OppositeTrainDirector : MonoBehaviour
         var cumArc = ComputeCumulativeArc(positions);
         float totalTrackArc = cumArc[cumArc.Length - 1];
 
-        // Ищем ближайшую проекцию станции на путь MarkersReverse без фатального отказа
         float stationArc = FindNearestArc(positions, cumArc, stationXZ, out float nearestDist);
         if (nearestDist > reverseMarkerSearchRadius && logVerbose)
         {
             LogVerbose($"'{line.id}': ближайший обратный маркер к '{station.id}' на дистанции {nearestDist:F1} м.");
         }
 
-        // === Доёзд за середину станции ===
         float arrivalArc = stationArc;
         if (arrivalOvershootPercent > 0.0001f)
         {
@@ -314,14 +309,12 @@ public class OppositeTrainDirector : MonoBehaviour
             float halfLen = EstimateStationHalfLengthAlongTrack(
                 lineRoot.transform, line.id, station, trackFwd);
             float overshootMeters = halfLen * (arrivalOvershootPercent / 100f);
-            // не даём уехать за конец цепочки маркеров
             arrivalArc = Mathf.Min(stationArc + overshootMeters, totalTrackArc - 0.5f);
 
             if (logVerbose)
                 LogVerbose($"Станция '{station.name}': halfLen={halfLen:F1}м, " +
                            $"overshoot={overshootMeters:F1}м, arrivalArc={arrivalArc:F1} (center={stationArc:F1})");
         }
-        // ==================================
 
         float offMin = Mathf.Min(arrivalOffsetRange.x, arrivalOffsetRange.y);
         float offMax = Mathf.Max(arrivalOffsetRange.x, arrivalOffsetRange.y);
@@ -356,6 +349,9 @@ public class OppositeTrainDirector : MonoBehaviour
         trainGo.name = $"TrainReverse_{line.id}_{station.id}";
         _activeTrains.Add(trainGo);
 
+        // === SOUND ===
+        TrainSoundController.EnsureOn(trainGo);
+
         StartCoroutine(RunOppositeTrainLifecycle(
             trainGo, positions, cumArc, spawnArc, arrivalArc, waitTime, station));
     }
@@ -375,8 +371,14 @@ public class OppositeTrainDirector : MonoBehaviour
 
         DisableConflictingComponents(trainGo);
 
+        // === SOUND ===
+        var trainSound = TrainSoundController.EnsureOn(trainGo);
+
         if (waitBeforeApproach > 0.01f)
         {
+            // === SOUND === (стоит на месте — тихий холостой звук)
+            if (trainSound != null) trainSound.SetSpeed(0f);
+
             float t = 0f;
             while (t < waitBeforeApproach && trainGo != null)
             {
@@ -405,6 +407,9 @@ public class OppositeTrainDirector : MonoBehaviour
 
             MoveTrainToArc(trainGo, positions, cumArc, currentArc);
 
+            // === SOUND ===
+            if (trainSound != null) trainSound.SetSpeed(speed * 3.6f);
+
             if (remaining <= 0.1f && speed <= 0.15f)
                 break;
 
@@ -416,6 +421,9 @@ public class OppositeTrainDirector : MonoBehaviour
         currentArc = arrivalArc;
         speed = 0f;
         MoveTrainToArc(trainGo, positions, cumArc, currentArc);
+
+        // === SOUND === (прибыл, стоит)
+        if (trainSound != null) trainSound.SetSpeed(0f);
 
         if (logVerbose)
             LogVerbose($"Поезд '{trainGo.name}' прибыл на станцию '{station.name}'.");
@@ -456,6 +464,9 @@ public class OppositeTrainDirector : MonoBehaviour
             currentArc += speed * Time.deltaTime;
 
             MoveTrainToArc(trainGo, positions, cumArc, Mathf.Min(currentArc, totalTrackArc));
+
+            // === SOUND ===
+            if (trainSound != null) trainSound.SetSpeed(speed * 3.6f);
 
             if (currentArc - departStartArc >= despawnDistance)
                 break;
@@ -504,7 +515,6 @@ public class OppositeTrainDirector : MonoBehaviour
                 if (result.Count >= 2) return result;
             }
 
-            // Fallback по имени, как в MetroLineSwitcher
             var sorted = new List<TrainTrackMarker>(markers);
             sorted.Sort((a, b) => string.CompareOrdinal(a.name, b.name));
             result.Clear();

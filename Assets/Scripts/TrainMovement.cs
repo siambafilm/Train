@@ -53,6 +53,9 @@ public class TrainMovement : MonoBehaviour
     // Зафиксированная высота всех вагонов
     private float trainY;
 
+    // === SOUND ===
+    private TrainSoundController soundController;
+
     public int CarsCount => cars.Count;
 
     void Start()
@@ -83,6 +86,10 @@ public class TrainMovement : MonoBehaviour
         WireBackwardsLinks();
         if (!SnapToMarkers()) return;
         initialized = true;
+
+        // === SOUND ===
+        if (cars.Count > 0 && cars[0] != null)
+            soundController = TrainSoundController.EnsureOn(cars[0].gameObject);
     }
 
     void Update()
@@ -92,6 +99,9 @@ public class TrainMovement : MonoBehaviour
         // Обработка тряски
         if (isShaking)
         {
+            // === SOUND ===
+            if (soundController != null) soundController.SetSpeed(0f);
+
             shakeTimer += Time.deltaTime;
             if (shakeTimer >= shakeDuration)
             {
@@ -117,17 +127,16 @@ public class TrainMovement : MonoBehaviour
         float speedMs = TrainLever.Speed / 3.6f;
         float ds = speedMs * Time.deltaTime * TrainReverser.Direction;
         if (Mathf.Abs(ds) > 0.00001f) Advance(ds);
+
+        // === SOUND ===
+        if (soundController != null) soundController.SetSpeed(TrainLever.Speed);
+
         UpdateCars();
     }
 
     // -------------------------------------------------------------------
     //  Публичные методы для сцепки/расцепки на лету
     // -------------------------------------------------------------------
-    /// <summary>
-    /// Регистрирует вагон, созданный MetroLineSwitcher до Start() этого компонента.
-    /// До инициализации сначала собирает существующие TrainCar из иерархии,
-    /// чтобы головной вагон всегда оставался первым в списке.
-    /// </summary>
     public void RegisterSpawnedCar(TrainCar car)
     {
         if (car == null) return;
@@ -136,8 +145,6 @@ public class TrainMovement : MonoBehaviour
         {
             cars.RemoveAll(existing => existing == null);
 
-            // Вагон уже помещён внутрь объекта поезда к моменту вызова метода.
-            // Поэтому здесь можно собрать голову и все созданные к этому моменту вагоны.
             TrainCar[] hierarchyCars = GetComponentsInChildren<TrainCar>(true);
             foreach (TrainCar childCar in hierarchyCars)
             {
@@ -167,9 +174,6 @@ public class TrainMovement : MonoBehaviour
         cars.Add(car);
         car.ParentTrain = this;
         RecomputeCarOffsets();
-
-        // Трейл был построен под старую длину — дотягиваем его назад,
-        // иначе новый задний вагон уедет в начало трейла (в кабину / под рельсы).
         ExtendTrailBackwardIfNeeded();
 
         Debug.Log($"[TrainMovement] Вагон {car.name} добавлен в состав. Всего вагонов: {cars.Count}");
