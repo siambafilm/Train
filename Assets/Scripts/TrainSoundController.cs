@@ -60,6 +60,30 @@ public class TrainSoundController : MonoBehaviour
 
     private float _nextRetryTime;
 
+    // Внешний множитель громкости SFX (0..1). Ставится из PauseMenuUIBuilder.
+    private float _sfxVolumeMultiplier = 1f;
+
+    // ==================== Public API ====================
+
+    /// <summary>
+    /// Внешний множитель громкости (0..1). Устанавливается из PauseMenuUIBuilder.
+    /// Применяется к обоим слоям (idle + move) поверх расчётных значений.
+    /// </summary>
+    public float SfxVolumeMultiplier
+    {
+        get => _sfxVolumeMultiplier;
+        set => _sfxVolumeMultiplier = Mathf.Clamp01(value);
+    }
+
+    /// <summary>
+    /// AudioSource'ы, которыми управляет этот контроллер. Нужны внешним системам
+    /// (например, настройкам звука), чтобы не крутить их volume напрямую —
+    /// иначе Update() перезатрёт значение на следующем кадре.
+    /// </summary>
+    public AudioSource[] ManagedSources => new[] { _idleSource, _moveSource };
+
+    // ==================== Lifecycle ====================
+
     private void Awake()
     {
         _idleSource = CreateSource("IdleSound");
@@ -198,16 +222,16 @@ public class TrainSoundController : MonoBehaviour
         _moveCurPitch = Mathf.Lerp(_moveCurPitch, movePitchTarget, dt * pitchLerpSpeed);
 
         // =====================================================================
-        //  ПРИМЕНЕНИЕ
+        //  ПРИМЕНЕНИЕ (с внешним множителем SFX)
         // =====================================================================
         if (_idleSource.clip != null)
         {
-            _idleSource.volume = _idleCurVol;
+            _idleSource.volume = _idleCurVol * _sfxVolumeMultiplier;
             _idleSource.pitch  = _idleCurPitch;
         }
         if (_moveSource.clip != null)
         {
-            _moveSource.volume = _moveCurVol;
+            _moveSource.volume = _moveCurVol * _sfxVolumeMultiplier;
             _moveSource.pitch  = _moveCurPitch;
         }
 

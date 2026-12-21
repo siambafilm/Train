@@ -546,4 +546,29 @@ public class RadioController : MonoBehaviour
             return s == null || s.isOff;
         }
     }
+
+    /// <summary>
+    /// Внутренний AudioSource радио. Нужен системам вроде настроек звука,
+    /// чтобы отличать «музыку» от остальных SFX-источников.
+    /// </summary>
+    public AudioSource RadioAudioSource => audioSource;
+
+    /// <summary>
+    /// Базовая громкость (0..1). RadioController плавно возвращается к ней
+    /// после снятия паузы, поэтому изменение этого значения во время паузы
+    /// корректно применится при возобновлении.
+    /// </summary>
+    public float BaseVolume
+    {
+        get => baseVolume;
+        set
+        {
+            baseVolume = Mathf.Clamp01(value);
+
+            // Если радио сейчас не подавлено и не в процессе fade — применяем сразу,
+            // чтобы изменение громкости было слышно без ожидания паузы.
+            if (!isSuppressed && fadeRoutine == null && audioSource != null && isPlaying)
+                audioSource.volume = baseVolume;
+        }
+    }
 }

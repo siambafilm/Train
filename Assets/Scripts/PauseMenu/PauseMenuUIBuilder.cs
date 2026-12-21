@@ -169,6 +169,11 @@ namespace PauseMenu
         private float _sfxVol = 0.8f;
         private int _qualityIdx = 1;
 
+        // ---------- Auto-discovered audio sources ----------
+        private RadioController[] _discoveredRadios;
+        private TrainSoundController[] _discoveredTrainSounds;
+        private AudioSource[] _discoveredSfxSources;
+
         public int ItemCount => _items.Count;
         public bool IsSubMenuOpen { get; private set; }
         public bool IsConfirmDialogOpen => _confirmDialog != null && _confirmDialog.activeSelf;
@@ -181,6 +186,7 @@ namespace PauseMenu
             EnsureUIAudioSource();
             LoadSavedSettings();
             EnsureEventSystem();
+            DiscoverAudioSources();
             BuildUI();
             SyncSettingsUI();
             ApplyAllSettings();
@@ -253,6 +259,56 @@ namespace PauseMenu
                 fallCurve = CreateAccelerateCurve();
         }
 
+        // ---------- Auto-discovery of audio sources ----------
+
+        private void DiscoverAudioSources()
+        {
+            _discoveredRadios      = FindObjectsOfType<RadioController>(true);
+            _discoveredTrainSounds = FindObjectsOfType<TrainSoundController>(true);
+
+            // «Музыка» = AudioSource'ы внутри RadioController.
+            var radioSources = new HashSet<AudioSource>();
+            foreach (var radio in _discoveredRadios)
+            {
+                if (radio == null) continue;
+                var src = radio.RadioAudioSource;
+                if (src == null) src = radio.GetComponent<AudioSource>();
+                if (src != null) radioSources.Add(src);
+            }
+
+            // AudioSource'ы под TrainSoundController — их НЕ трогаем напрямую:
+            // контроллер перезаписывает volume каждый кадр своим расчётом,
+            // поэтому для них используем SfxVolumeMultiplier.
+            var trainManagedSources = new HashSet<AudioSource>();
+            foreach (var ts in _discoveredTrainSounds)
+            {
+                if (ts == null) continue;
+                var arr = ts.ManagedSources;
+                if (arr == null) continue;
+                foreach (var s in arr)
+                    if (s != null) trainManagedSources.Add(s);
+            }
+
+            // Всё остальное — «звуки». Исключаем:
+            //  - RadioController (это музыка),
+            //  - TrainSoundController-managed (управляются через множитель),
+            //  - собственный UI-источник (он умножает volumeScale на _sfxVol в PlayOneShot).
+            var all = FindObjectsOfType<AudioSource>(true);
+            var sfxList = new List<AudioSource>();
+            foreach (var src in all)
+            {
+                if (src == null) continue;
+                if (radioSources.Contains(src)) continue;
+                if (trainManagedSources.Contains(src)) continue;
+                if (src == _uiAudioSource) continue;
+                sfxList.Add(src);
+            }
+
+            _discoveredSfxSources = sfxList.ToArray();
+        }
+
+        // ---------- Default animation curves ----------
+
         private static AnimationCurve CreateOvershootCurve(float overshoot)
         {
             var keys = new Keyframe[24];
@@ -292,6 +348,8 @@ namespace PauseMenu
             }
             return new AnimationCurve(keys);
         }
+
+        // ---------- Procedural sprite generation ----------
 
         private void GenerateVisualAssets()
         {
@@ -471,6 +529,8 @@ namespace PauseMenu
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
         }
 
+        // ---------- UI sound effects ----------
+
         private void EnsureUIAudioSource()
         {
             if (hoverClip == null && clickClip == null) return;
@@ -519,6 +579,8 @@ namespace PauseMenu
             OnControlSchemeChanged?.Invoke(ControlSchemeIndex);
             OnVibrationChanged?.Invoke(VibrationEnabled);
         }
+
+        // ---------- UI construction ----------
 
         private void BuildUI()
         {
@@ -1367,6 +1429,8 @@ namespace PauseMenu
             return btn;
         }
 
+        // ---------- Settings UI helpers ----------
+
         private void SyncSettingsUI()
         {
             if (_musicSlider != null)
@@ -1444,6 +1508,8 @@ namespace PauseMenu
             }
         }
 
+        // ---------- Apply audio / graphics ----------
+
         private void ApplyMusicVolume(float normalized01)
         {
             if (audioMixer != null && !string.IsNullOrEmpty(musicVolumeParam))
@@ -1452,6 +1518,18 @@ namespace PauseMenu
                 audioMixer.SetFloat(musicVolumeParam, db);
             }
 
+            // Музыка = RadioController. Устанавливаем BaseVolume — RadioController
+            // сам применит его во время ближайшего fade-in (или сразу, если не подавлен).
+            if (_discoveredRadios != null)
+            {
+                foreach (var radio in _discoveredRadios)
+                {
+                    if (radio == null) continue;
+                    radio.BaseVolume = normalized01;
+                }
+            }
+
+            // Ручные оверрайды (опционально).
             if (musicSources != null)
             {
                 foreach (var src in musicSources)
@@ -1467,6 +1545,28 @@ namespace PauseMenu
                 audioMixer.SetFloat(sfxVolumeParam, db);
             }
 
+            // TrainSoundController — через множитель, потому что его Update()
+            // перезаписывает volume каждый кадр своим расчётом.
+            if (_discoveredTrainSounds != null)
+            {
+                foreach (var ts in _discoveredTrainSounds)
+                {
+                    if (ts == null) continue;
+                    ts.SfxVolumeMultiplier = normalized01;
+                }
+            }
+
+            // Остальные SFX-источники — напрямую.
+            if (_discoveredSfxSources != null)
+            {
+                foreach (var src in _discoveredSfxSources)
+                {
+                    if (src == null) continue;
+                    src.volume = normalized01;
+                }
+            }
+
+            // Ручные оверрайды (опционально).
             if (sfxSources != null)
             {
                 foreach (var src in sfxSources)
@@ -1504,6 +1604,8 @@ namespace PauseMenu
 #endif
         }
 
+        // ---------- Item clicks ----------
+
         private void OnItemClicked(int index)
         {
             if (PauseMenuController.Instance != null && PauseMenuController.Instance.IsBusy)
@@ -1534,6 +1636,8 @@ namespace PauseMenu
                 Debug.Log($"[PauseMenu] Клик по пункту '{itemLabels[index]}' (index {index}).");
             }
         }
+
+        // ---------- Confirm dialog ----------
 
         public void OpenConfirmDialog()
         {
@@ -1578,6 +1682,8 @@ namespace PauseMenu
             _confirmRoutine = null;
         }
 
+        // ---------- Scene navigation ----------
+
         public void RestartCurrentRun()
         {
             Time.timeScale = 1f;
@@ -1603,6 +1709,8 @@ namespace PauseMenu
                 Debug.LogWarning($"[PauseMenu] Сцена главного меню '{mainMenuSceneName}' не найдена в Build Settings.");
             }
         }
+
+        // ---------- Interactivity / visibility ----------
 
         public void SetInteractable(bool interactable)
         {
@@ -1665,9 +1773,14 @@ namespace PauseMenu
             StopAllCoroutines();
         }
 
+        // ---------- Animations (public API) ----------
+
         public IEnumerator RevealFan()
         {
             EnsureDefaultCurves();
+            DiscoverAudioSources();
+            ApplyMusicVolume(_musicVol);
+            ApplySfxVolume(_sfxVol);
             IsSubMenuOpen = false;
             _isFallingOut = false;
             if (_confirmDialog != null) _confirmDialog.SetActive(false);
@@ -1937,6 +2050,8 @@ namespace PauseMenu
 
             onDone?.Invoke();
         }
+
+        // ---------- Button FX ----------
 
         private sealed class MenuButtonFx : MonoBehaviour,
             IPointerEnterHandler, IPointerExitHandler, IPointerDownHandler, IPointerUpHandler
