@@ -26,6 +26,15 @@ public class TrainMovement : MonoBehaviour
     [SerializeField] private float shakeAmplitude = 0.15f;
     [SerializeField] private float shakeFrequency = 35f;
 
+    [Header("Отладка")]
+    [Tooltip("Подробные логи потребления тяги/движения только при смене состояния.")]
+    [SerializeField] private bool verboseLogging = true;
+
+    private bool loggedNotInitialized;
+    private int lastLoggedLeverPos = int.MinValue;
+    private int lastLoggedReverserDir = int.MinValue;
+    private bool lastLoggedMoving;
+
     // Смещения вагонов относительно головы (в метрах вдоль поезда)
     private float[] carOffsets;
     private float trainLength;
@@ -94,7 +103,16 @@ public class TrainMovement : MonoBehaviour
 
     void Update()
     {
-        if (!initialized) return;
+        if (!initialized)
+        {
+            if (verboseLogging && !loggedNotInitialized)
+            {
+                loggedNotInitialized = true;
+                Debug.LogWarning($"[TrainMovement] Update пропущен: initialized=false (obj='{name}'). " +
+                                 "Движение поезда не работает!");
+            }
+            return;
+        }
 
         // Обработка тряски
         if (isShaking)
@@ -126,7 +144,27 @@ public class TrainMovement : MonoBehaviour
 
         float speedMs = TrainLever.Speed / 3.6f;
         float ds = speedMs * Time.deltaTime * TrainReverser.Direction;
-        if (Mathf.Abs(ds) > 0.00001f) Advance(ds);
+        bool isMoving = Mathf.Abs(ds) > 0.00001f;
+        if (isMoving) Advance(ds);
+
+        if (verboseLogging)
+        {
+            int leverPos = TrainLever.Instance != null ? TrainLever.Instance.currentPosition : int.MinValue;
+            int reverserDir = TrainReverser.Direction;
+
+            if (leverPos != lastLoggedLeverPos || reverserDir != lastLoggedReverserDir ||
+                isMoving != lastLoggedMoving)
+            {
+                Debug.Log($"[TrainMovement] Состояние изменилось: leverPos={leverPos}, " +
+                          $"reverser={reverserDir}, moving={isMoving}, ler={TrainLever.Speed:F2} км/ч, " +
+                          $"ds={ds:F5}, currentMarker={(currentMarker != null ? currentMarker.name : "NULL")}, " +
+                          $"nextMarker={(nextMarker != null ? nextMarker.name : "NULL")}, " +
+                          $"progress={progress:F3}, timeScale={Time.timeScale:F2}");
+                lastLoggedLeverPos = leverPos;
+                lastLoggedReverserDir = reverserDir;
+                lastLoggedMoving = isMoving;
+            }
+        }
 
         // === SOUND ===
         if (soundController != null) soundController.SetSpeed(TrainLever.Speed);
@@ -358,6 +396,8 @@ public class TrainMovement : MonoBehaviour
         {
             if (nextMarker == null)
             {
+                if (verboseLogging)
+                    Debug.Log("[TrainMovement] AdvanceForward: nextMarker == null — упор/конец пути, TriggerShake().");
                 TriggerShake();
                 return;
             }
@@ -405,6 +445,8 @@ public class TrainMovement : MonoBehaviour
 
                 if (currentMarker == null || currentMarker.nextBackward == null)
                 {
+                    if (verboseLogging)
+                        Debug.Log("[TrainMovement] AdvanceBackward: currentMarker.nextBackward == null — упор/начало пути, TriggerShake().");
                     progress = 0f;
                     TriggerShake();
                     return;

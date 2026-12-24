@@ -14,8 +14,15 @@ public class TrainLever : MonoBehaviour
     [SerializeField] private Transform pivotPoint;
     [SerializeField] private Vector3 rotationAxis = Vector3.right; // локальная ось X
 
+    [Header("Отладка")]
+    [Tooltip("Подробные логи рычага/тяги только при смене состояния.")]
+    [SerializeField] private bool verboseLogging = true;
+
     private Vector3 initialLocalPosition;
     private Quaternion initialLocalRotation;
+    private int lastLoggedPosition = int.MinValue;
+    private string lastLoggedMode;
+    private bool lastLoggedMoving;
 
     // Статические поля — доступны из других скриптов
     public static float Speed = 0f;
@@ -28,15 +35,27 @@ public class TrainLever : MonoBehaviour
     {
         // Регистрируем себя как единственный Instance
         if (Instance == null)
+        {
             Instance = this;
+            if (verboseLogging)
+                Debug.Log($"[TrainLever] Awake: Instance = '{name}' (instanceID={GetInstanceID()})");
+        }
         else
-            Debug.LogWarning("[TrainLever] Обнаружено несколько TrainLever на сцене!");
+        {
+            Debug.LogWarning($"[TrainLever] Обнаружено несколько TrainLever на сцене! " +
+                             $"Instance='{Instance.name}', этот='{name}' — скролл может менять НЕ тот рычаг, " +
+                             $"который задаёт Speed!");
+        }
     }
 
     void Start()
     {
         initialLocalPosition = transform.localPosition;
         initialLocalRotation = transform.localRotation;
+
+        if (verboseLogging)
+            Debug.Log($"[TrainLever] Start: '{name}', currentPosition={currentPosition}, " +
+                      $"currentSpeed={currentSpeed:F2}, maxSpeed={maxSpeed}, pivot={(pivotPoint != null ? pivotPoint.name : "NULL")}");
     }
 
     // Находим общее количество прицепленных вагонов в цепочке
@@ -68,6 +87,9 @@ public class TrainLever : MonoBehaviour
             return;
         }
 
+        Debug.Log($"[TrainLever] ForceStop: было currentPosition={Instance.currentPosition}, " +
+                  $"currentSpeed={Instance.currentSpeed:F2}, Speed={Speed:F2}");
+
         // Сбрасываем нестатические поля через Instance
         Instance.currentPosition = 0;
         Instance.currentSpeed = 0f;
@@ -89,7 +111,8 @@ public class TrainLever : MonoBehaviour
         {
             currentPosition = 0;
             UpdateLeverVisual();
-            Debug.LogWarning("БЛОКИРОВКА ТЯГИ: Двери открыты! Разгон невозможен.");
+            Debug.LogWarning($"[TrainLever] БЛОКИРОВКА ТЯГИ: Двери открыты! " +
+                             $"currentPosition сброшен в 0 (left={TrainButton.LeftDoorsOpen}, right={TrainButton.RightDoorsOpen}).");
         }
 
         // --- ИНЖЕНЕРНАЯ БЕЗОПАСНОСТЬ: РЕВЕРСОР ---
@@ -97,7 +120,7 @@ public class TrainLever : MonoBehaviour
         {
             currentPosition = 0;
             UpdateLeverVisual();
-            Debug.LogWarning("БЛОКИРОВКА ТЯГИ: Реверсор установлен в НЕЙТРАЛЬ!");
+            Debug.LogWarning($"[TrainLever] БЛОКИРОВКА ТЯГИ: Реверсор в НЕЙТРАЛИ! currentPosition сброшен в 0.");
         }
 
         // Настройка текста для табло
@@ -132,16 +155,49 @@ public class TrainLever : MonoBehaviour
         currentSpeed = Mathf.Clamp(currentSpeed, 0f, maxSpeed);
         if (currentSpeed < 0.01f) currentSpeed = 0f;
         Speed = currentSpeed;
+
+        bool isMoving = currentSpeed > 0.01f;
+        if (verboseLogging && (currentPosition != lastLoggedPosition || LeverMode != lastLoggedMode || isMoving != lastLoggedMoving))
+        {
+            lastLoggedPosition = currentPosition;
+            lastLoggedMode = LeverMode;
+            if (isMoving != lastLoggedMoving)
+                Debug.Log(isMoving
+                    ? $"[TrainLever] Движение НАЧАЛОСЬ: pos={currentPosition}, mode='{LeverMode}', speed={currentSpeed:F2}"
+                    : $"[TrainLever] Поезд ОСТАНОВЛЕН: pos={currentPosition}, mode='{LeverMode}', speed={currentSpeed:F2}");
+            lastLoggedMoving = isMoving;
+            Debug.Log($"[TrainLever] Состояние изменилось: pos={currentPosition}, mode='{LeverMode}', " +
+                      $"speed={currentSpeed:F2}, Speed(static)={Speed:F2}");
+        }
     }
 
     public void ChangePosition(int direction)
     {
+        if (verboseLogging)
+            Debug.Log($"[TrainLever] ChangePosition({direction}) вызван на '{name}' " +
+                      $"(isInstance={this == Instance}, was={currentPosition}, speed={currentSpeed:F2}, " +
+                      $"doorsL={TrainButton.LeftDoorsOpen}, doorsR={TrainButton.RightDoorsOpen}, reverser={TrainReverser.Direction})");
+
         int newPosition = Mathf.Clamp(currentPosition + direction, -1, 2);
-        if (newPosition != currentPosition)
+        if (newPosition == currentPosition)
         {
-            currentPosition = newPosition;
-            UpdateLeverVisual();
+            if (verboseLogging)
+                Debug.Log($"[TrainLever] ChangePosition: БЕЗ ИЗМЕНЕНИЙ — уже на границе диапазона [-1..2] " +
+                          $"(currentPosition={currentPosition}, direction={direction}).");
+            return;
         }
+
+        currentPosition = newPosition;
+        UpdateLeverVisual();
+
+        if (verboseLogging)
+            Debug.Log($"[TrainLever] ChangePosition: {currentPosition - direction} -> {currentPosition} " +
+                      $"(mode='{LeverMode}').");
+
+        if (currentPosition > 0 && (TrainButton.LeftDoorsOpen || TrainButton.RightDoorsOpen))
+            Debug.LogWarning("[TrainLever] Внимание: рычаг поднят при открытых дверях — в следующем Update тяга будет сброшена!");
+        if (currentPosition > 0 && TrainReverser.Direction == 0)
+            Debug.LogWarning("[TrainLever] Внимание: рычаг поднят при реверсоре в нейтрали — в следующем Update тяга будет сброшена!");
     }
 
     private void UpdateLeverVisual()

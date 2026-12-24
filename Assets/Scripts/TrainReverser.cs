@@ -12,6 +12,10 @@ public class TrainReverser : MonoBehaviour
     [Tooltip("Минимальная скорость (км/ч), при которой нельзя переключить реверсор")]
     [SerializeField] private float minSpeedToSwitch = 1.5f;
 
+    [Header("Отладка")]
+    [Tooltip("Максимально подробные логи реверсора.")]
+    [SerializeField] private bool verboseLogging = true;
+
     // Статические переменные для доступа из других скриптов
     public static int Direction = 0;
     public static string ReverserMode = "НЕЙТРАЛЬ";
@@ -25,15 +29,26 @@ public class TrainReverser : MonoBehaviour
 
     public void ChangeReverserPosition(int direction)
     {
+        if (verboseLogging)
+            Debug.Log($"[TrainReverser] ChangeReverserPosition({direction}) вызван на '{name}' " +
+                      $"(was={currentReverserPosition}, Speed={TrainLever.Speed:F2}, minSpeed={minSpeedToSwitch:F1})");
+
         int newPosition = Mathf.Clamp(currentReverserPosition + direction, -1, 1);
-        if (newPosition == currentReverserPosition) return;
+        if (newPosition == currentReverserPosition)
+        {
+            if (verboseLogging)
+                Debug.Log($"[TrainReverser] БЕЗ ИЗМЕНЕНИЙ — уже на границе [-1..1] " +
+                          $"(current={currentReverserPosition}, direction={direction}).");
+            return;
+        }
 
         // ЗАЩИТА: нельзя переключить реверсор на ходу
         float speed = Mathf.Abs(TrainLever.Speed);
         if (speed > minSpeedToSwitch)
         {
             Debug.LogWarning($"[РЕВЕРСОР] Нельзя переключить на ходу! Скорость: {speed:F1} км/ч. " +
-                             $"Сначала остановитесь (порог {minSpeedToSwitch} км/ч).");
+                             $"Сначала остановитесь (порог {minSpeedToSwitch} км/ч). " +
+                             $"(current={currentReverserPosition}, requested={newPosition})");
             return;
         }
 
@@ -54,6 +69,6 @@ public class TrainReverser : MonoBehaviour
             case 0:  ReverserMode = "НЕЙТРАЛЬ"; break;
             case -1: ReverserMode = "НАЗАД";    break;
         }
-        Debug.Log($"[РЕВЕРСОР] Переключен в режим: {ReverserMode}");
+        Debug.Log($"[РЕВЕРСОР] Переключен в режим: {ReverserMode} (Direction={Direction}, pos={currentReverserPosition})");
     }
 }
