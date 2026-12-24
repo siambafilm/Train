@@ -11,7 +11,22 @@ public class TrainCarriage : MonoBehaviour
 
     private readonly Dictionary<Transform, Passenger> occupiedSlots = new Dictionary<Transform, Passenger>();
 
-    public bool HasFreeSpace => occupiedSlots.Count < allSlots.Count;
+    public int FreeSlotCount
+    {
+        get
+        {
+            int free = 0;
+            for (int i = 0; i < allSlots.Count; i++)
+            {
+                Transform slot = allSlots[i];
+                if (slot != null && !occupiedSlots.ContainsKey(slot))
+                    free++;
+            }
+            return free;
+        }
+    }
+
+    public bool HasFreeSpace => FreeSlotCount > 0;
 
     private struct DoorOpening
     {
@@ -42,7 +57,16 @@ public class TrainCarriage : MonoBehaviour
 
     public Transform ClaimFreeSlot(Passenger passenger)
     {
+        return ClaimNearestFreeSlot(passenger, transform.position);
+    }
+
+    /// <summary>Закрепляет за пассажиром ближайшее свободное место, чтобы он не шёл через весь вагон.</summary>
+    public Transform ClaimNearestFreeSlot(Passenger passenger, Vector3 fromPosition)
+    {
         if (passenger == null) return null;
+
+        Transform bestSlot = null;
+        float bestDistance = float.MaxValue;
 
         for (int i = 0; i < allSlots.Count; i++)
         {
@@ -50,11 +74,18 @@ public class TrainCarriage : MonoBehaviour
             if (slot == null) continue;
             if (occupiedSlots.ContainsKey(slot)) continue;
 
-            occupiedSlots[slot] = passenger;
-            return slot;
+            float distance = (slot.position - fromPosition).sqrMagnitude;
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestSlot = slot;
+            }
         }
 
-        return null;
+        if (bestSlot == null) return null;
+
+        occupiedSlots[bestSlot] = passenger;
+        return bestSlot;
     }
 
     public void ReleaseSlot(Transform slot)
@@ -176,10 +207,11 @@ public class TrainCarriage : MonoBehaviour
         width = Mathf.Max(width, 1.5f);
         length = Mathf.Max(length, 2f);
 
-        int columns = width >= 12f ? 3 : 2;
-        float usableWidth = width * 0.65f;
-        float usableLength = Mathf.Max(1.5f, length - 2f);
-        int rows = Mathf.Clamp(Mathf.RoundToInt(usableLength / 1.55f), 2, 10);
+        int columns = width >= 12f ? 4 : (width >= 7f ? 3 : 2);
+        float usableWidth = width * 0.62f;
+        // Оставляем запас с торцов, чтобы места не выходили за вагон и не попадали в соседний.
+        float usableLength = Mathf.Max(1.5f, length - 6f);
+        int rows = Mathf.Clamp(Mathf.RoundToInt(usableLength / 2.1f), 2, 10);
 
         GameObject slotsRootObject = new GameObject("AutoSlots");
         slotsRootObject.transform.position = center;
@@ -544,6 +576,9 @@ public class TrainCarriage : MonoBehaviour
         {
             Renderer renderer = renderers[i];
             if (renderer == null) continue;
+            // Отключённые рендереры (например, огромный служебный куб корня префаба)
+            // не должны раздувать габариты вагона и смещать места/двери.
+            if (!renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
             if (renderer is ParticleSystemRenderer || renderer is TrailRenderer || renderer is LineRenderer) continue;
 
             if (!hasBounds)
