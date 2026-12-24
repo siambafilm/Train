@@ -734,6 +734,7 @@ MonoBehaviour:
   currentReverserPosition: 0
   rotationAngle: 30
   minSpeedToSwitch: 1.5
+  verboseLogging: 1
 --- !u!1 &7275455142101319603
 GameObject:
   m_ObjectHideFlags: 0
@@ -1050,6 +1051,9 @@ MonoBehaviour:
   angleStep: 20
   currentSpeed: 0
   maxSpeed: 80
+  pivotPoint: {fileID: 0}
+  rotationAxis: {x: 1, y: 0, z: 0}
+  verboseLogging: 1
 --- !u!1 &8762054195815709713
 GameObject:
   m_ObjectHideFlags: 0

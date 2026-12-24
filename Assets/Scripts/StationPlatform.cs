@@ -36,14 +36,50 @@ public class StationPlatform : MonoBehaviour
         if (autoSetupDone) return;
         autoSetupDone = true;
 
+        ResolvePassengerPrefab();
+
         if (spawnZones == null)
             spawnZones = new Transform[0];
 
         if (spawnZones.Length == 0)
-            BuildAutoSpawnZones();
+        {
+            // В префабах станций есть точки SPAWN — используем их как зоны появления пассажиров.
+            Transform[] sceneSpawnPoints = FindSceneSpawnPoints();
+            if (sceneSpawnPoints.Length > 0)
+                spawnZones = sceneSpawnPoints;
+            else
+                BuildAutoSpawnZones();
+        }
 
         if (exitPoint == null)
             BuildAutoExitPoint();
+    }
+
+    private void ResolvePassengerPrefab()
+    {
+        if (passengerPrefab != null) return;
+
+        passengerPrefab = Resources.Load<GameObject>("Passenger");
+#if UNITY_EDITOR
+        if (passengerPrefab == null)
+            passengerPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Passenger.prefab");
+#endif
+    }
+
+    private Transform[] FindSceneSpawnPoints()
+    {
+        Transform[] transforms = GetComponentsInChildren<Transform>(true);
+        List<Transform> result = new List<Transform>();
+
+        for (int i = 0; i < transforms.Length; i++)
+        {
+            Transform t = transforms[i];
+            if (t == null || t == transform) continue;
+            if (!t.name.StartsWith("SPAWN", System.StringComparison.OrdinalIgnoreCase)) continue;
+            result.Add(t);
+        }
+
+        return result.ToArray();
     }
 
     /// <summary>Гарантирует, что станция настроена и пассажиры уже появились на платформе.</summary>
@@ -83,10 +119,13 @@ public class StationPlatform : MonoBehaviour
                 {
                     Vector3 position = zone.position
                         + zone.right * (col * spacing)
-                        + zone.forward * (row * spacing);
+                        + zone.forward * (row * spacing)
+                        + zone.up * 0.35f;
 
                     GameObject spawned = CreatePassenger(position, zone.rotation, zone);
                     Passenger passenger = spawned != null ? spawned.GetComponent<Passenger>() : null;
+                    if (passenger == null && spawned != null)
+                        passenger = spawned.AddComponent<Passenger>();
                     if (passenger != null)
                         waitingPassengers.Add(passenger);
                 }
@@ -97,7 +136,11 @@ public class StationPlatform : MonoBehaviour
     private GameObject CreatePassenger(Vector3 position, Quaternion rotation, Transform parent)
     {
         if (passengerPrefab != null)
-            return Instantiate(passengerPrefab, position, rotation, parent);
+        {
+            GameObject instance = Instantiate(passengerPrefab, position, rotation, parent);
+            instance.name = "Passenger (Auto)";
+            return instance;
+        }
 
         GameObject spawned = GameObject.CreatePrimitive(PrimitiveType.Capsule);
         spawned.name = "Passenger (Auto)";
@@ -107,7 +150,7 @@ public class StationPlatform : MonoBehaviour
             Destroy(collider);
 
         spawned.transform.SetParent(parent, true);
-        spawned.transform.position = position + Vector3.up * 0.6f;
+        spawned.transform.position = position;
         spawned.transform.rotation = rotation;
         spawned.transform.localScale = new Vector3(0.35f, 0.55f, 0.35f);
 
