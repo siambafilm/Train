@@ -7,6 +7,8 @@ public class CouplingButton : MonoBehaviour, IClickable
 
     private TrainCar mainTrainCar;
 
+    public string CouplingAction => couplingAction;
+
     void Start()
     {
         // Ищем скрипт TrainCar на головном поезде

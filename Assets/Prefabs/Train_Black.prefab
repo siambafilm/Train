@@ -467,6 +467,7 @@ MonoBehaviour:
   currentReverserPosition: 0
   rotationAngle: 30
   minSpeedToSwitch: 1.5
+  verboseLogging: 1
 --- !u!65 &2357357838449204749
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -537,6 +538,7 @@ GameObject:
   - component: {fileID: 2131492550008120970}
   - component: {fileID: 5396760155928776982}
   - component: {fileID: 5845913337191206086}
+  - component: {fileID: 3945151076459235077}
   m_Layer: 0
   m_Name: Main Camera
   m_TagString: MainCamera
@@ -676,6 +678,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CabinController
   mouseSensitivity: 2
   verticalLookLimit: 60
+  verboseLogging: 1
 --- !u!114 &5845913337191206086
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -694,6 +697,22 @@ MonoBehaviour:
   showMenu: 1
   useKeyboardShortcut: 1
   toggleMenuKey: 104
+--- !u!114 &3945151076459235077
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5419017986689378913}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 724eb6a96de933c8ab68320fa5cab589, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CabinKeyboardController
+  lookSpeed: 90
+  verticalLookLimit: 60
+  interactDistance: 5
+  verboseLogging: 1
 --- !u!1 &5802055655997774077
 GameObject:
   m_ObjectHideFlags: 0
@@ -1105,6 +1124,7 @@ MonoBehaviour:
   currentReverserPosition: 0
   rotationAngle: 30
   minSpeedToSwitch: 1.5
+  verboseLogging: 1
 --- !u!1 &7275455142101319603
 GameObject:
   m_ObjectHideFlags: 0
@@ -1304,6 +1324,7 @@ MonoBehaviour:
   shakeDuration: 0.5
   shakeAmplitude: 0.15
   shakeFrequency: 35
+  verboseLogging: 1
 --- !u!114 &5472232689003196982
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1463,6 +1484,7 @@ MonoBehaviour:
   maxSpeed: 80
   pivotPoint: {fileID: 2818239522441913162}
   rotationAxis: {x: 1, y: 0, z: 0}
+  verboseLogging: 1
 --- !u!65 &8888528592901514412
 BoxCollider:
   m_ObjectHideFlags: 0
@@ -1615,6 +1637,7 @@ MonoBehaviour:
   maxSpeed: 80
   pivotPoint: {fileID: 0}
   rotationAxis: {x: 1, y: 0, z: 0}
+  verboseLogging: 1
 --- !u!1 &8762054195815709713
 GameObject:
   m_ObjectHideFlags: 0

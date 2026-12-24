@@ -178,21 +178,36 @@ public class TrainLever : MonoBehaviour
                       $"(isInstance={this == Instance}, was={currentPosition}, speed={currentSpeed:F2}, " +
                       $"doorsL={TrainButton.LeftDoorsOpen}, doorsR={TrainButton.RightDoorsOpen}, reverser={TrainReverser.Direction})");
 
-        int newPosition = Mathf.Clamp(currentPosition + direction, -1, 2);
+        ApplyPosition(currentPosition + direction, "ChangePosition");
+    }
+
+    /// <summary>Установить рычаг напрямую в позицию -1..2 (например, клавишами 1-4).</summary>
+    public void SetPosition(int position)
+    {
+        if (verboseLogging)
+            Debug.Log($"[TrainLever] SetPosition({position}) вызван на '{name}' " +
+                      $"(isInstance={this == Instance}, was={currentPosition}, speed={currentSpeed:F2})");
+
+        ApplyPosition(position, "SetPosition");
+    }
+
+    private void ApplyPosition(int position, string source)
+    {
+        int newPosition = Mathf.Clamp(position, -1, 2);
         if (newPosition == currentPosition)
         {
             if (verboseLogging)
-                Debug.Log($"[TrainLever] ChangePosition: БЕЗ ИЗМЕНЕНИЙ — уже на границе диапазона [-1..2] " +
-                          $"(currentPosition={currentPosition}, direction={direction}).");
+                Debug.Log($"[TrainLever] {source}: БЕЗ ИЗМЕНЕНИЙ — позиция уже {currentPosition} " +
+                          $"(запрошено {position}).");
             return;
         }
 
+        int oldPosition = currentPosition;
         currentPosition = newPosition;
         UpdateLeverVisual();
 
         if (verboseLogging)
-            Debug.Log($"[TrainLever] ChangePosition: {currentPosition - direction} -> {currentPosition} " +
-                      $"(mode='{LeverMode}').");
+            Debug.Log($"[TrainLever] {source}: {oldPosition} -> {currentPosition} (mode='{LeverMode}').");
 
         if (currentPosition > 0 && (TrainButton.LeftDoorsOpen || TrainButton.RightDoorsOpen))
             Debug.LogWarning("[TrainLever] Внимание: рычаг поднят при открытых дверях — в следующем Update тяга будет сброшена!");

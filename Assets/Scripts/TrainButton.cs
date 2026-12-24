@@ -8,6 +8,8 @@ public class TrainButton : MonoBehaviour, IClickable
     public static bool LeftDoorsOpen = false;
     public static bool RightDoorsOpen = false;
 
+    public string ButtonName => buttonName;
+
     public void OnClick()
     {
         // Анимация нажатия кнопки

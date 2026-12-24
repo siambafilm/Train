@@ -33,12 +33,26 @@ public class TrainReverser : MonoBehaviour
             Debug.Log($"[TrainReverser] ChangeReverserPosition({direction}) вызван на '{name}' " +
                       $"(was={currentReverserPosition}, Speed={TrainLever.Speed:F2}, minSpeed={minSpeedToSwitch:F1})");
 
-        int newPosition = Mathf.Clamp(currentReverserPosition + direction, -1, 1);
+        ApplyReverserPosition(currentReverserPosition + direction, "ChangeReverserPosition");
+    }
+
+    /// <summary>Установить реверсор напрямую: -1 назад, 0 нейтраль, 1 вперёд.</summary>
+    public void SetReverserPosition(int position)
+    {
+        if (verboseLogging)
+            Debug.Log($"[TrainReverser] SetReverserPosition({position}) вызван на '{name}' " +
+                      $"(was={currentReverserPosition}, Speed={TrainLever.Speed:F2}, minSpeed={minSpeedToSwitch:F1})");
+
+        ApplyReverserPosition(position, "SetReverserPosition");
+    }
+
+    private void ApplyReverserPosition(int position, string source)
+    {
+        int newPosition = Mathf.Clamp(position, -1, 1);
         if (newPosition == currentReverserPosition)
         {
             if (verboseLogging)
-                Debug.Log($"[TrainReverser] БЕЗ ИЗМЕНЕНИЙ — уже на границе [-1..1] " +
-                          $"(current={currentReverserPosition}, direction={direction}).");
+                Debug.Log($"[TrainReverser] {source}: БЕЗ ИЗМЕНЕНИЙ — позиция уже {currentReverserPosition}.");
             return;
         }
 
@@ -48,7 +62,7 @@ public class TrainReverser : MonoBehaviour
         {
             Debug.LogWarning($"[РЕВЕРСОР] Нельзя переключить на ходу! Скорость: {speed:F1} км/ч. " +
                              $"Сначала остановитесь (порог {minSpeedToSwitch} км/ч). " +
-                             $"(current={currentReverserPosition}, requested={newPosition})");
+                             $"(current={currentReverserPosition}, requested={newPosition}, source={source})");
             return;
         }
 
