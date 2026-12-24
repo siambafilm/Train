@@ -18,13 +18,25 @@ public class TrainButton : MonoBehaviour, IClickable
         if (buttonName == "B_Left")
         {
             LeftDoorsOpen = !LeftDoorsOpen;
+            NotifyDoorStateChanged();
             Debug.Log($"Левые двери теперь: {(LeftDoorsOpen ? "ОТКРЫТЫ" : "ЗАКРЫТЫ")}");
         }
         else if (buttonName == "B_Right")
         {
             RightDoorsOpen = !RightDoorsOpen;
+            NotifyDoorStateChanged();
             Debug.Log($"Правые двери теперь: {(RightDoorsOpen ? "ОТКРЫТЫ" : "ЗАКРЫТЫ")}");
         }
+    }
+
+    private void NotifyDoorStateChanged()
+    {
+        TrainDoorsController controller = TrainDoorsController.Instance;
+        if (controller == null)
+            controller = FindFirstObjectByType<TrainDoorsController>();
+        if (controller == null) return;
+
+        controller.SyncDoorStateFromButtons();
     }
 
     private void ResetButton()

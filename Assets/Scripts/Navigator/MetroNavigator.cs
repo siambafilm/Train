@@ -11,6 +11,9 @@ public class MetroNavigator : MonoBehaviour
     public static MetroNavigator Instance { get; private set; }
     public bool IsFullMapOpen => isFullOpen;
 
+    /// <summary>Событие срабатывает в момент показа бегущей строки с анонсом станции.</summary>
+    public event System.Action<StationData> OnStationAnnounced;
+
     [Header("Данные")]
     [SerializeField] private string mapResourceName = "metro_map";
 
@@ -909,6 +912,9 @@ public class MetroNavigator : MonoBehaviour
             : string.Format(stationAnnounceFormat, stName);
 
         NewsTicker.Show(msg, 1, announceTickerSpeed);
+
+        // Сообщаем системам станции, что поезд подъезжает (например, для спавна пассажиров).
+        OnStationAnnounced?.Invoke(nearest);
 
         // Звук анонса станции
         PlayStationAnnounceSound();

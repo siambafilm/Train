@@ -47,6 +47,56 @@ public class DoorAnimator : MonoBehaviour
     private Vector3[] leftClosedPositions;
     private Vector3[] rightClosedPositions;
 
+    /// <summary>Створки левой стороны (для авто-настройки дверей вагона).</summary>
+    public Transform[] GetLeftLeaves()
+    {
+        return ExtractLeaves(leftSide);
+    }
+
+    /// <summary>Створки правой стороны (для авто-настройки дверей вагона).</summary>
+    public Transform[] GetRightLeaves()
+    {
+        return ExtractLeaves(rightSide);
+    }
+
+    /// <summary>Все створки обеих сторон.</summary>
+    public Transform[] GetAllLeaves()
+    {
+        Transform[] left = GetLeftLeaves();
+        Transform[] right = GetRightLeaves();
+        if (left.Length == 0) return right;
+        if (right.Length == 0) return left;
+
+        Transform[] result = new Transform[left.Length + right.Length];
+        left.CopyTo(result, 0);
+        right.CopyTo(result, left.Length);
+        return result;
+    }
+
+    private static Transform[] ExtractLeaves(DoorSide side)
+    {
+        if (side == null || side.leaves == null || side.leaves.Length == 0)
+            return Array.Empty<Transform>();
+
+        int count = 0;
+        for (int i = 0; i < side.leaves.Length; i++)
+        {
+            if (side.leaves[i] != null && side.leaves[i].leaf != null)
+                count++;
+        }
+        if (count == 0) return Array.Empty<Transform>();
+
+        var result = new Transform[count];
+        int index = 0;
+        for (int i = 0; i < side.leaves.Length; i++)
+        {
+            DoorLeaf leaf = side.leaves[i];
+            if (leaf == null || leaf.leaf == null) continue;
+            result[index++] = leaf.leaf;
+        }
+        return result;
+    }
+
     void Start()
     {
         leftClosedPositions  = CacheClosedPositions(leftSide,  "Левая сторона");

@@ -338,6 +338,10 @@ public class MetroLineSwitcher : MonoBehaviour
             Debug.Log($"[MetroLineSwitcher] Поезд ({prefabToSpawn.name}, {trainDirection}) на линии '{lineId}', маркер #{idx} ({marker.name})", go);
 
         OnTrainSpawned?.Invoke(go, marker);
+
+        // Автоматически настраиваем вагоны/двери/места у только что созданного состава.
+        TrainDoorsController.NotifyTrainSpawned(go);
+
         return go;
     }
 
