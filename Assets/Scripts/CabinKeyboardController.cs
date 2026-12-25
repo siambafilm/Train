@@ -19,14 +19,17 @@ public class CabinKeyboardController : MonoBehaviour
 
     private float rotationX = 0f;
     private float rotationY = 0f;
-    private bool hintStyleReady = false;
-    private GUIStyle hintStyle;
-    private Texture2D hintBackground;
+    private CabinControlsHintUI _hintUI;
 
     void Start()
     {
         rotationX = transform.localEulerAngles.x;
         rotationY = transform.localEulerAngles.y;
+
+        _hintUI = GetComponent<CabinControlsHintUI>();
+        if (_hintUI == null)
+            _hintUI = gameObject.AddComponent<CabinControlsHintUI>();
+        _hintUI.SetVisible(false);
 
         if (verboseLogging)
             Debug.Log($"[CabinKeyboard] Start: obj='{name}', activeInHierarchy={gameObject.activeInHierarchy}, enabled={enabled}");
@@ -34,13 +37,22 @@ public class CabinKeyboardController : MonoBehaviour
 
     void OnDisable()
     {
+        if (_hintUI != null)
+            _hintUI.SetVisible(false);
+
         if (verboseLogging)
             Debug.Log($"[CabinKeyboard] OnDisable: obj='{name}' — клавиатурное управление отключено.");
     }
 
     void Update()
     {
-        if (IsGamePaused(out string pauseReason))
+        bool paused = IsGamePaused(out string pauseReason);
+
+        // Подсказка по клавишам: удерживайте ~ (BackQuote). Логика та же, что и раньше.
+        if (_hintUI != null)
+            _hintUI.SetVisible(!paused && Input.GetKey(KeyCode.BackQuote));
+
+        if (paused)
         {
             if (verboseLogging && AnyControlKeyPressed())
                 Debug.Log($"[CabinKeyboard] Ввод ПРОИГНОРИРОВАН: {pauseReason}");
@@ -93,65 +105,6 @@ public class CabinKeyboardController : MonoBehaviour
 
         // --- Взаимодействие с IClickable по центру экрана (аналог ЛКМ) ---
         if (Input.GetKeyDown(KeyCode.F)) ProcessInteract();
-    }
-
-    private void OnGUI()
-    {
-        if (!Input.GetKey(KeyCode.BackQuote)) return;
-
-        EnsureHintStyle();
-
-        const float width = 560f;
-        const float height = 300f;
-        float x = 20f;
-        float y = Screen.height - height - 20f;
-
-        int oldDepth = GUI.depth;
-        Color oldColor = GUI.color;
-        GUI.depth = -100;
-
-        GUI.color = new Color(0f, 0f, 0f, 0.78f);
-        GUI.DrawTexture(new Rect(x, y, width, height), hintBackground);
-        GUI.color = oldColor;
-
-        string lever = TrainLever.Instance != null
-            ? $"поз. {TrainLever.Instance.currentPosition} ({TrainLever.LeverMode})"
-            : "нет TrainLever";
-        string text =
-            "<b>УПРАВЛЕНИЕ КЛАВИАТУРОЙ</b>  (удерживайте ~)\n" +
-            "1 / 2 / 3 / 4 — тормоз / выбег / ход 1 / ход 2\n" +
-            "W / S  (или + / -) — рычаг тяги шагами\n" +
-            "Z / X / C — реверсор: назад / нейтраль / вперёд\n" +
-            "Q / E — левые / правые двери\n" +
-            "T — стрелка (налево / направо)\n" +
-            "G / B — сцепить / расцепить вагон\n" +
-            "F — взаимодействие с объектом по центру\n" +
-            "Стрелки — поворот камеры\n\n" +
-            $"Тяга: {lever}   |   Скорость: {TrainLever.Speed:F1} км/ч\n" +
-            $"Реверсор: {TrainReverser.Direction} ({TrainReverser.ReverserMode})\n" +
-            $"Двери: лев.={(TrainButton.LeftDoorsOpen ? "ОТКР" : "закр")}, " +
-            $"прав.={(TrainButton.RightDoorsOpen ? "ОТКР" : "закр")}\n" +
-            $"Стрелка: {(SwitchButton.WantsToTurnRight ? "НАПРАВО" : "НАЛЕВО")}";
-
-        GUI.Label(new Rect(x + 14f, y + 10f, width - 28f, height - 20f), text, hintStyle);
-
-        GUI.depth = oldDepth;
-        GUI.color = oldColor;
-    }
-
-    private void EnsureHintStyle()
-    {
-        if (hintStyleReady && hintStyle != null) return;
-
-        hintBackground = Texture2D.whiteTexture;
-        hintStyle = new GUIStyle(GUI.skin.label)
-        {
-            fontSize = 15,
-            richText = true,
-            wordWrap = true,
-            normal = { textColor = Color.white }
-        };
-        hintStyleReady = true;
     }
 
     // -------------------------------------------------------------------
