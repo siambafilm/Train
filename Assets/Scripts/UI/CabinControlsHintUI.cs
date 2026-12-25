@@ -6,13 +6,18 @@ using UnityEngine.UI;
 /// Строит UGUI-панель в верхнем левом углу в том же стиле, что и PauseMenuUIBuilder:
 /// тёмная скруглённая панель, акцентная рамка, заголовок с подсветкой и keycap-плашки.
 /// Панель не интерактивная и не перехватывает ввод.
+/// Масштабируется под разрешение экрана через CanvasScaler.
 /// </summary>
 public class CabinControlsHintUI : MonoBehaviour
 {
     [Header("Layout")]
     [SerializeField] private Vector2 referenceResolution = new Vector2(1920f, 1080f);
+    [Tooltip("0 — масштаб по ширине, 1 — по высоте, 0.5 — компромисс для любых соотношений сторон.")]
+    [SerializeField, Range(0f, 1f)] private float matchWidthOrHeight = 0.5f;
     [SerializeField] private Vector2 cornerOffset = new Vector2(24f, -24f);
     [SerializeField] private int canvasSortingOrder = 90;
+    [Tooltip("Общий размер интерфейса относительно базовой вёрстки. 1.22 ≈ на 22% крупнее.")]
+    [SerializeField, Range(0.5f, 2f)] private float interfaceScale = 1.22f;
 
     [Header("Style")]
     [SerializeField] private Font font;
@@ -29,6 +34,7 @@ public class CabinControlsHintUI : MonoBehaviour
     [SerializeField] private int keyFontSize = 15;
     [SerializeField] private int descriptionFontSize = 17;
 
+    // Базовая вёрстка (до применения interfaceScale).
     private const float PanelWidth = 610f;
     private const float PanelHeight = 456f;
     private const float PaddingX = 26f;
@@ -54,6 +60,7 @@ public class CabinControlsHintUI : MonoBehaviour
     private Canvas _canvas;
     private CanvasGroup _panelGroup;
     private bool _visible;
+    private float _layoutScale = 1f;
 
     private Sprite _roundedPanelSprite;
     private Sprite _roundedPanelBorderSprite;
@@ -63,8 +70,12 @@ public class CabinControlsHintUI : MonoBehaviour
 
     public bool IsVisible => _visible;
 
+    private float S(float value) => value * _layoutScale;
+    private int SInt(int value) => Mathf.Max(1, Mathf.RoundToInt(value * _layoutScale));
+
     private void Awake()
     {
+        _layoutScale = Mathf.Max(0.1f, interfaceScale);
         GenerateVisualAssets();
         BuildUI();
         SetVisible(false);
@@ -72,6 +83,12 @@ public class CabinControlsHintUI : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (_canvas != null)
+        {
+            if (Application.isPlaying) Destroy(_canvas.gameObject);
+            else DestroyImmediate(_canvas.gameObject);
+        }
+
         DestroySpriteAndTexture(_roundedPanelSprite);
         DestroySpriteAndTexture(_roundedPanelBorderSprite);
         DestroySpriteAndTexture(_roundedChipSprite);
@@ -90,8 +107,9 @@ public class CabinControlsHintUI : MonoBehaviour
     {
         var canvasGO = new GameObject("CabinControlsHintCanvas",
             typeof(Canvas), typeof(CanvasScaler));
-        canvasGO.transform.SetParent(transform, false);
 
+        // Делаем Canvas корневым, чтобы поворот/масштаб камеры и поезда
+        // не влияли на экранную панель и её масштабирование под разрешение.
         _canvas = canvasGO.GetComponent<Canvas>();
         _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         _canvas.sortingOrder = canvasSortingOrder;
@@ -100,7 +118,7 @@ public class CabinControlsHintUI : MonoBehaviour
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = referenceResolution;
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0.5f;
+        scaler.matchWidthOrHeight = matchWidthOrHeight;
 
         var panelGO = new GameObject("HintPanel",
             typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
@@ -110,7 +128,7 @@ public class CabinControlsHintUI : MonoBehaviour
         panelRT.anchorMin = panelRT.anchorMax = new Vector2(0f, 1f);
         panelRT.pivot = new Vector2(0f, 1f);
         panelRT.anchoredPosition = cornerOffset;
-        panelRT.sizeDelta = new Vector2(PanelWidth, PanelHeight);
+        panelRT.sizeDelta = new Vector2(S(PanelWidth), S(PanelHeight));
 
         _panelGroup = panelGO.GetComponent<CanvasGroup>();
         _panelGroup.alpha = 0f;
@@ -129,8 +147,8 @@ public class CabinControlsHintUI : MonoBehaviour
         var glowRT = (RectTransform)glowGO.transform;
         glowRT.anchorMin = glowRT.anchorMax = new Vector2(1f, 1f);
         glowRT.pivot = new Vector2(1f, 1f);
-        glowRT.anchoredPosition = new Vector2(-10f, -8f);
-        glowRT.sizeDelta = new Vector2(260f, 190f);
+        glowRT.anchoredPosition = new Vector2(S(-10f), S(-8f));
+        glowRT.sizeDelta = new Vector2(S(260f), S(190f));
         var glowImg = glowGO.GetComponent<Image>();
         glowImg.sprite = _radialGlowSprite;
         glowImg.color = new Color(accentColor.r, accentColor.g, accentColor.b, 0.15f);
@@ -159,21 +177,23 @@ public class CabinControlsHintUI : MonoBehaviour
         var headerGlowRT = (RectTransform)headerGlowGO.transform;
         headerGlowRT.anchorMin = headerGlowRT.anchorMax = new Vector2(0f, 1f);
         headerGlowRT.pivot = new Vector2(0f, 1f);
-        headerGlowRT.anchoredPosition = new Vector2(PaddingX - 20f, -10f);
-        headerGlowRT.sizeDelta = new Vector2(360f, 84f);
+        headerGlowRT.anchoredPosition = new Vector2(S(PaddingX - 20f), S(-10f));
+        headerGlowRT.sizeDelta = new Vector2(S(360f), S(84f));
         var headerGlowImg = headerGlowGO.GetComponent<Image>();
         headerGlowImg.sprite = _radialGlowSprite;
         headerGlowImg.color = new Color(accentColor.r, accentColor.g, accentColor.b, 0.10f);
         headerGlowImg.raycastTarget = false;
 
         var title = CreateLabel(panel, "Title", titleText,
-            new Vector2(PaddingX, -18f), new Vector2(PanelWidth - PaddingX * 2f, 34f),
-            titleFontSize, accentColor, TextAnchor.MiddleLeft);
+            new Vector2(S(PaddingX), S(-18f)),
+            new Vector2(S(PanelWidth - PaddingX * 2f), S(34f)),
+            SInt(titleFontSize), accentColor, TextAnchor.MiddleLeft);
         title.fontStyle = FontStyle.Bold;
 
-        var subtitle = CreateLabel(panel, "Subtitle", subtitleText,
-            new Vector2(PaddingX, -50f), new Vector2(PanelWidth - PaddingX * 2f, 24f),
-            subtitleFontSize, new Color(textColor.r, textColor.g, textColor.b, 0.66f),
+        CreateLabel(panel, "Subtitle", subtitleText,
+            new Vector2(S(PaddingX), S(-50f)),
+            new Vector2(S(PanelWidth - PaddingX * 2f), S(24f)),
+            SInt(subtitleFontSize), new Color(textColor.r, textColor.g, textColor.b, 0.66f),
             TextAnchor.MiddleLeft);
 
         var lineGO = new GameObject("HeaderLine", typeof(RectTransform), typeof(Image));
@@ -181,8 +201,8 @@ public class CabinControlsHintUI : MonoBehaviour
         var lineRT = (RectTransform)lineGO.transform;
         lineRT.anchorMin = lineRT.anchorMax = new Vector2(0.5f, 1f);
         lineRT.pivot = new Vector2(0.5f, 0.5f);
-        lineRT.anchoredPosition = new Vector2(0f, -84f);
-        lineRT.sizeDelta = new Vector2(240f, 2f);
+        lineRT.anchoredPosition = new Vector2(0f, S(-84f));
+        lineRT.sizeDelta = new Vector2(S(240f), S(2f));
         var lineImg = lineGO.GetComponent<Image>();
         lineImg.sprite = _roundedChipSprite;
         lineImg.type = Image.Type.Sliced;
@@ -201,15 +221,16 @@ public class CabinControlsHintUI : MonoBehaviour
             float rowTop = RowsTop + i * (RowHeight + RowSpacing);
 
             CreateKeyChip(panel, HintRows[i, 0],
-                new Vector2(PaddingX, -(rowTop + (RowHeight - KeyChipHeight) * 0.5f)));
+                new Vector2(S(PaddingX), -S(rowTop + (RowHeight - KeyChipHeight) * 0.5f)));
 
             var description = CreateLabel(panel, $"Action_{i}", HintRows[i, 1],
-                new Vector2(descriptionX, -rowTop), new Vector2(descriptionWidth, RowHeight),
-                descriptionFontSize, new Color(textColor.r, textColor.g, textColor.b, 0.93f),
+                new Vector2(S(descriptionX), -S(rowTop)),
+                new Vector2(S(descriptionWidth), S(RowHeight)),
+                SInt(descriptionFontSize), new Color(textColor.r, textColor.g, textColor.b, 0.93f),
                 TextAnchor.MiddleLeft);
             description.resizeTextForBestFit = true;
-            description.resizeTextMinSize = 13;
-            description.resizeTextMaxSize = descriptionFontSize;
+            description.resizeTextMinSize = SInt(13);
+            description.resizeTextMaxSize = SInt(descriptionFontSize);
 
             if (i < rowCount - 1)
             {
@@ -218,8 +239,10 @@ public class CabinControlsHintUI : MonoBehaviour
                 var sepRT = (RectTransform)sepGO.transform;
                 sepRT.anchorMin = sepRT.anchorMax = new Vector2(0f, 1f);
                 sepRT.pivot = new Vector2(0f, 1f);
-                sepRT.anchoredPosition = new Vector2(PaddingX, -(rowTop + RowHeight + RowSpacing * 0.5f));
-                sepRT.sizeDelta = new Vector2(PanelWidth - PaddingX * 2f, 1f);
+                sepRT.anchoredPosition = new Vector2(
+                    S(PaddingX),
+                    -S(rowTop + RowHeight + RowSpacing * 0.5f));
+                sepRT.sizeDelta = new Vector2(S(PanelWidth - PaddingX * 2f), S(1f));
                 var sepImg = sepGO.GetComponent<Image>();
                 sepImg.color = new Color(accentColor.r, accentColor.g, accentColor.b, 0.10f);
                 sepImg.raycastTarget = false;
@@ -235,7 +258,7 @@ public class CabinControlsHintUI : MonoBehaviour
         chipRT.anchorMin = chipRT.anchorMax = new Vector2(0f, 1f);
         chipRT.pivot = new Vector2(0f, 1f);
         chipRT.anchoredPosition = topLeftPosition;
-        chipRT.sizeDelta = new Vector2(KeyColumnWidth, KeyChipHeight);
+        chipRT.sizeDelta = new Vector2(S(KeyColumnWidth), S(KeyChipHeight));
 
         var chipImg = chipGO.GetComponent<Image>();
         chipImg.sprite = _roundedChipSprite;
@@ -256,16 +279,16 @@ public class CabinControlsHintUI : MonoBehaviour
         chipBorderImg.raycastTarget = false;
 
         var keyLabel = CreateLabel(chipRT, "KeyLabel", keys,
-            Vector2.zero, Vector2.zero, keyFontSize, textColor, TextAnchor.MiddleCenter);
+            Vector2.zero, Vector2.zero, SInt(keyFontSize), textColor, TextAnchor.MiddleCenter);
         var keyRT = keyLabel.GetComponent<RectTransform>();
         keyRT.anchorMin = Vector2.zero;
         keyRT.anchorMax = Vector2.one;
-        keyRT.offsetMin = new Vector2(6f, 0f);
-        keyRT.offsetMax = new Vector2(-6f, 0f);
+        keyRT.offsetMin = new Vector2(S(6f), 0f);
+        keyRT.offsetMax = new Vector2(-S(6f), 0f);
         keyLabel.fontStyle = FontStyle.Bold;
         keyLabel.resizeTextForBestFit = true;
-        keyLabel.resizeTextMinSize = 11;
-        keyLabel.resizeTextMaxSize = keyFontSize;
+        keyLabel.resizeTextMinSize = SInt(11);
+        keyLabel.resizeTextMaxSize = SInt(keyFontSize);
     }
 
     private Text CreateLabel(Transform parent, string objName, string text,
@@ -306,12 +329,14 @@ public class CabinControlsHintUI : MonoBehaviour
 
     private void GenerateVisualAssets()
     {
-        float panelRadius = Mathf.Clamp(cornerRadius * 1.35f, 16f, 44f);
+        float s = _layoutScale;
+        float panelRadius = Mathf.Clamp(cornerRadius * s * 1.35f, 16f, 64f);
+        float chipRadius = 11f * s;
 
         _roundedPanelSprite = CreateRoundedRectSprite(192, panelRadius, 0f);
-        _roundedPanelBorderSprite = CreateRoundedRectSprite(192, panelRadius, 2f);
-        _roundedChipSprite = CreateRoundedRectSprite(96, 11f, 0f);
-        _roundedChipBorderSprite = CreateRoundedRectSprite(96, 11f, 1.8f);
+        _roundedPanelBorderSprite = CreateRoundedRectSprite(192, panelRadius, 2f * s);
+        _roundedChipSprite = CreateRoundedRectSprite(96, chipRadius, 0f);
+        _roundedChipBorderSprite = CreateRoundedRectSprite(96, chipRadius, 1.8f * s);
         _radialGlowSprite = CreateRadialGradientSprite(128, Color.white, new Color(1f, 1f, 1f, 0f));
     }
 
