@@ -81,16 +81,16 @@ public class CabinKeyboardController : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Alpha3)) SetThrottle(1,  "3");
         if (Input.GetKeyDown(KeyCode.Alpha4)) SetThrottle(2,  "4");
 
-        // --- Рычаг шагами (аналог скролла) ---
-        if (Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus))
-            StepThrottle(1, "W");
-        if (Input.GetKeyDown(KeyCode.S) || Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus))
-            StepThrottle(-1, "S");
+        // --- Рычаг шагами (аналог скролла): R вверх / F вниз ---
+        if (Input.GetKeyDown(KeyCode.R))
+            StepThrottle(1, "R");
+        if (Input.GetKeyDown(KeyCode.F))
+            StepThrottle(-1, "F");
 
-        // --- Реверсор: Z назад / X нейтраль / C вперёд ---
-        if (Input.GetKeyDown(KeyCode.Z)) SetReverser(-1, "Z");
-        if (Input.GetKeyDown(KeyCode.X)) SetReverser(0,  "X");
-        if (Input.GetKeyDown(KeyCode.C)) SetReverser(1,  "C");
+        // --- Реверсор: A назад / S нейтраль / D вперёд ---
+        if (Input.GetKeyDown(KeyCode.A)) SetReverser(-1, "A");
+        if (Input.GetKeyDown(KeyCode.S)) SetReverser(0,  "S");
+        if (Input.GetKeyDown(KeyCode.D)) SetReverser(1,  "D");
 
         // --- Двери ---
         if (Input.GetKeyDown(KeyCode.Q)) ToggleDoors(true, "Q");
@@ -104,7 +104,7 @@ public class CabinKeyboardController : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.B)) UseCoupling("Decouple", "B");
 
         // --- Взаимодействие с IClickable по центру экрана (аналог ЛКМ) ---
-        if (Input.GetKeyDown(KeyCode.F)) ProcessInteract();
+        if (Input.GetKeyDown(KeyCode.Space)) ProcessInteract();
     }
 
     // -------------------------------------------------------------------
@@ -220,7 +220,7 @@ public class CabinKeyboardController : MonoBehaviour
         Camera cam = GetComponent<Camera>();
         if (cam == null)
         {
-            Debug.LogWarning("[CabinKeyboard] F: на объекте нет Camera!");
+            Debug.LogWarning("[CabinKeyboard] Space: на объекте нет Camera!");
             return;
         }
 
@@ -228,7 +228,7 @@ public class CabinKeyboardController : MonoBehaviour
         if (!Physics.Raycast(ray, out RaycastHit hit, interactDistance))
         {
             if (verboseLogging)
-                Debug.Log($"[CabinKeyboard] F: луч ни во что не попал за {interactDistance} м.");
+                Debug.Log($"[CabinKeyboard] Space: луч ни во что не попал за {interactDistance} м.");
             return;
         }
 
@@ -236,12 +236,12 @@ public class CabinKeyboardController : MonoBehaviour
         if (clickable == null)
         {
             if (verboseLogging)
-                Debug.Log($"[CabinKeyboard] F: '{hit.collider.name}' не имеет IClickable.");
+                Debug.Log($"[CabinKeyboard] Space: '{hit.collider.name}' не имеет IClickable.");
             return;
         }
 
         if (verboseLogging)
-            Debug.Log($"[CabinKeyboard] F: OnClick() на '{hit.collider.name}'");
+            Debug.Log($"[CabinKeyboard] Space: OnClick() на '{hit.collider.name}'");
         clickable.OnClick();
     }
 
@@ -272,11 +272,11 @@ public class CabinKeyboardController : MonoBehaviour
     {
         return Input.GetKeyDown(KeyCode.Alpha1) || Input.GetKeyDown(KeyCode.Alpha2) ||
                Input.GetKeyDown(KeyCode.Alpha3) || Input.GetKeyDown(KeyCode.Alpha4) ||
-               Input.GetKeyDown(KeyCode.W) || Input.GetKeyDown(KeyCode.S) ||
-               Input.GetKeyDown(KeyCode.Z) || Input.GetKeyDown(KeyCode.X) ||
-               Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.Q) ||
+               Input.GetKeyDown(KeyCode.R) || Input.GetKeyDown(KeyCode.F) ||
+               Input.GetKeyDown(KeyCode.A) || Input.GetKeyDown(KeyCode.S) ||
+               Input.GetKeyDown(KeyCode.D) || Input.GetKeyDown(KeyCode.Q) ||
                Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.T) ||
                Input.GetKeyDown(KeyCode.G) || Input.GetKeyDown(KeyCode.B) ||
-               Input.GetKeyDown(KeyCode.F);
+               Input.GetKeyDown(KeyCode.Space);
     }
 }
