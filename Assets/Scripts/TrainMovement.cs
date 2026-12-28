@@ -427,7 +427,9 @@ public class TrainMovement : MonoBehaviour
                 nextMarker = ChooseNext(currentMarker);
                 if (nextMarker == null)
                 {
-                    progress = 1f;
+                    // Последний маркер уже добавлен в трейл — голова находится ровно на его конце.
+                    // progress должен быть 0, иначе headPathDist уйдёт на segmentLength за конец трейла.
+                    progress = 0f;
                     ReachedForwardTerminal = true;
                     TriggerShake();
                     return;
@@ -544,6 +546,21 @@ public class TrainMovement : MonoBehaviour
             fwd = b - a;
             if (fwd.sqrMagnitude < 0.0001f) fwd = cars[0].transform.forward;
             fwd.Normalize();
+            return;
+        }
+
+        // 1b. За концом трейла (nextMarker == null — тупик) — прижимаем к последней точке
+        if (d > lastTrailDist)
+        {
+            int last = trailPoints.Count - 1;
+            pos = trailPoints[last];
+            if (last > 0)
+            {
+                fwd = trailPoints[last] - trailPoints[last - 1];
+                if (fwd.sqrMagnitude > 0.0001f) fwd.Normalize();
+                else fwd = cars[0].transform.forward;
+            }
+            else fwd = cars[0].transform.forward;
             return;
         }
 
