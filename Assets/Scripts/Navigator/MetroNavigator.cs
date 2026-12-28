@@ -515,7 +515,7 @@ public class MetroNavigator : MonoBehaviour
         if (!TryGetPlayerWorld(out Vector3 world)) return Vector2.zero;
         float s = (data.settings != null && data.settings.schematicScale > 0.0001f)
             ? data.settings.schematicScale : 0.05f;
-        Vector2 raw = new(world.x / s, -world.z / s);
+        Vector2 raw = new(world.x / s, world.z / s);
         return SnapToActiveLine(raw);
     }
 
@@ -547,7 +547,7 @@ public class MetroNavigator : MonoBehaviour
     private float GetPlayerAngle()
     {
         Vector3 fwdWorld = GetPlayerWorldForward();
-        Vector2 fwd = new(fwdWorld.x, -fwdWorld.z);
+        Vector2 fwd = new(fwdWorld.x, fwdWorld.z);
         if (fwd.sqrMagnitude < 0.0001f) return 0f;
         return Mathf.Atan2(fwd.y, fwd.x) * Mathf.Rad2Deg - 90f;
     }
@@ -859,7 +859,7 @@ public class MetroNavigator : MonoBehaviour
         float s = (data.settings != null && data.settings.schematicScale > 0.0001f)
             ? data.settings.schematicScale
             : 0.05f;
-        Vector2 playerSche = new(world.x / s, -world.z / s);
+        Vector2 playerSche = new(world.x / s, world.z / s);
 
         // Радиус в схемных единицах (world -> sche = делим на s)
         float radiusSche   = announceTickerSpeed > 0 ? stationAnnounceRadius / s : stationAnnounceRadius / s;

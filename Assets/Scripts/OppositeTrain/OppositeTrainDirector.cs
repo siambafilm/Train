@@ -225,7 +225,7 @@ public class OppositeTrainDirector : MonoBehaviour
             ? _data.settings.schematicScale : 0.05f;
 
         Vector3 localPos = (st.pos != null && st.pos.Length >= 2)
-            ? new Vector3(st.pos[0] * scale, 0f, -st.pos[1] * scale)
+            ? new Vector3(st.pos[0] * scale, 0f, st.pos[1] * scale)
             : Vector3.zero;
 
         return lineRoot.TransformPoint(localPos);

@@ -450,7 +450,7 @@ public class MetroMapBuilder : MonoBehaviour
             centers[i] = new Vector3(
                 st.pos[0] * data.settings.schematicScale,
                 y,
-                -st.pos[1] * data.settings.schematicScale);
+                st.pos[1] * data.settings.schematicScale);
         }
 
         var travelDirs = new Vector3[n];
