@@ -60,8 +60,9 @@ public class CabinController : MonoBehaviour
         }
 
         // 1. Вращение камеры
-        rotationY += Input.GetAxis("Mouse X") * mouseSensitivity;
-        rotationX -= Input.GetAxis("Mouse Y") * mouseSensitivity;
+        float sensitivity = mouseSensitivity * PauseMenu.PauseMenuUIBuilder.InputSensitivity;
+        rotationY += Input.GetAxis("Mouse X") * sensitivity;
+        rotationX -= Input.GetAxis("Mouse Y") * sensitivity;
         rotationX = Mathf.Clamp(rotationX, -verticalLookLimit, verticalLookLimit);
         transform.localRotation = Quaternion.Euler(rotationX, rotationY, 0f);
 

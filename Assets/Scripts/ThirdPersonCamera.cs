@@ -41,8 +41,9 @@ public class ThirdPersonCamera : MonoBehaviour
             if (target == null) return;
         }
 
-        yaw += Input.GetAxis("Mouse X") * mouseSensitivity;
-        pitch -= Input.GetAxis("Mouse Y") * mouseSensitivity;
+        float sensitivity = mouseSensitivity * PauseMenu.PauseMenuUIBuilder.InputSensitivity;
+        yaw += Input.GetAxis("Mouse X") * sensitivity;
+        pitch -= Input.GetAxis("Mouse Y") * sensitivity;
         pitch = Mathf.Clamp(pitch, minPitch, maxPitch);
 
         float scroll = Input.GetAxis("Mouse ScrollWheel");

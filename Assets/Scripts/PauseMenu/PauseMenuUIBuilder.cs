@@ -16,15 +16,12 @@ namespace PauseMenu
         public const string PrefSfxVolume = "PauseMenu_SfxVolume";
         public const string PrefVibration = "PauseMenu_Vibration";
         public const string PrefSensitivity = "PauseMenu_Sensitivity";
-        public const string PrefControlScheme = "PauseMenu_ControlScheme";
         public const string PrefQualityLevel = "PauseMenu_QualityLevel";
 
         public static float InputSensitivity { get; private set; } = 1f;
-        public static int ControlSchemeIndex { get; private set; } = 0;
         public static bool VibrationEnabled { get; private set; } = true;
 
         public static event Action<float> OnSensitivityChanged;
-        public static event Action<int> OnControlSchemeChanged;
         public static event Action<bool> OnVibrationChanged;
 
         [Header("Items (веер главного меню паузы)")]
@@ -42,7 +39,6 @@ namespace PauseMenu
         [SerializeField] private string sfxVolumeParam = "SFXVolume";
         [SerializeField] private AudioSource[] musicSources;
         [SerializeField] private AudioSource[] sfxSources;
-        [SerializeField] private string[] controlSchemeNames = { "Раскладка A (Обычная)", "Раскладка B (Инверсия)" };
 
         [Header("UI Sound Effects (опционально)")]
         [SerializeField] private AudioClip hoverClip;
@@ -161,9 +157,7 @@ namespace PauseMenu
         private Toggle _vibrationToggle;
         private Slider _sensitivitySlider;
         private Text _sensitivityValueText;
-        private Button _controlSchemeButton;
-        private Text _controlSchemeText;
-        private readonly Button[] _qualityButtons = new Button[3];
+        private readonly List<Button> _qualityButtons = new List<Button>();
 
         private float _musicVol = 0.8f;
         private float _sfxVol = 0.8f;
@@ -564,10 +558,10 @@ namespace PauseMenu
             _sfxVol = PlayerPrefs.GetFloat(PrefSfxVolume, 0.8f);
             VibrationEnabled = PlayerPrefs.GetInt(PrefVibration, 1) == 1;
             InputSensitivity = Mathf.Clamp(PlayerPrefs.GetFloat(PrefSensitivity, 1f), 0.1f, 3f);
-            ControlSchemeIndex = Mathf.Max(0, PlayerPrefs.GetInt(PrefControlScheme, 0));
 
-            int defaultQual = Mathf.Clamp(QualitySettings.GetQualityLevel(), 0, 2);
-            _qualityIdx = Mathf.Clamp(PlayerPrefs.GetInt(PrefQualityLevel, defaultQual), 0, 2);
+            int qualityCount = Mathf.Max(1, QualitySettings.names.Length);
+            int defaultQual = Mathf.Clamp(QualitySettings.GetQualityLevel(), 0, qualityCount - 1);
+            _qualityIdx = Mathf.Clamp(PlayerPrefs.GetInt(PrefQualityLevel, defaultQual), 0, qualityCount - 1);
         }
 
         private void ApplyAllSettings()
@@ -576,7 +570,6 @@ namespace PauseMenu
             ApplySfxVolume(_sfxVol);
             ApplyQuality(_qualityIdx);
             OnSensitivityChanged?.Invoke(InputSensitivity);
-            OnControlSchemeChanged?.Invoke(ControlSchemeIndex);
             OnVibrationChanged?.Invoke(VibrationEnabled);
         }
 
@@ -1050,19 +1043,6 @@ namespace PauseMenu
                 OnSensitivityChanged?.Invoke(v);
             }, out _sensitivityValueText);
 
-            var schemeRow = CreateRowContainer(_settingsPanel, 62f);
-            _controlSchemeButton = CreateStyledButton(schemeRow, "Раскладка", panelColor, accentColor, () =>
-            {
-                int count = (controlSchemeNames != null && controlSchemeNames.Length > 0)
-                    ? controlSchemeNames.Length
-                    : 2;
-                ControlSchemeIndex = (ControlSchemeIndex + 1) % count;
-                PlayerPrefs.SetInt(PrefControlScheme, ControlSchemeIndex);
-                UpdateControlSchemeLabel();
-                OnControlSchemeChanged?.Invoke(ControlSchemeIndex);
-            });
-            _controlSchemeText = _controlSchemeButton.GetComponentInChildren<Text>();
-
             var qualTitleRow = CreateRowContainer(_settingsPanel, 34f);
             var qTitle = CreateLabel(qualTitleRow, "Графика", TextAnchor.MiddleLeft, Mathf.Max(20, fontSize - 2));
             var qRT = qTitle.GetComponent<RectTransform>();
@@ -1078,17 +1058,20 @@ namespace PauseMenu
             hlg.childForceExpandWidth = true;
             hlg.childForceExpandHeight = true;
 
-            string[] qualLabels = { "Низкое", "Среднее", "Высокое" };
-            for (int q = 0; q < 3; q++)
+            _qualityButtons.Clear();
+            string[] qualityNames = QualitySettings.names;
+            for (int q = 0; q < qualityNames.Length; q++)
             {
                 int capturedQ = q;
-                _qualityButtons[q] = CreateStyledButton(qualRow, qualLabels[q], panelColor, accentColor, () =>
+                string qualityLabel = qualityNames[q];
+                Button button = CreateStyledButton(qualRow, qualityLabel, panelColor, accentColor, () =>
                 {
                     _qualityIdx = capturedQ;
                     PlayerPrefs.SetInt(PrefQualityLevel, capturedQ);
                     ApplyQuality(capturedQ);
                     UpdateQualityButtonsVisual();
                 });
+                _qualityButtons.Add(button);
             }
 
             var backRow = CreateRowContainer(_settingsPanel, 68f);
@@ -1454,7 +1437,6 @@ namespace PauseMenu
                 UpdateSensitivityLabel(InputSensitivity);
             }
 
-            UpdateControlSchemeLabel();
             UpdateQualityButtonsVisual();
         }
 
@@ -1476,18 +1458,9 @@ namespace PauseMenu
                 _sensitivityValueText.text = val.ToString("0.0") + "x";
         }
 
-        private void UpdateControlSchemeLabel()
-        {
-            if (_controlSchemeText == null) return;
-            if (controlSchemeNames != null && controlSchemeNames.Length > 0)
-                _controlSchemeText.text = controlSchemeNames[ControlSchemeIndex % controlSchemeNames.Length];
-            else
-                _controlSchemeText.text = ControlSchemeIndex == 0 ? "Раскладка A (Обычная)" : "Раскладка B (Инверсия)";
-        }
-
         private void UpdateQualityButtonsVisual()
         {
-            for (int i = 0; i < _qualityButtons.Length; i++)
+            for (int i = 0; i < _qualityButtons.Count; i++)
             {
                 if (_qualityButtons[i] == null) continue;
                 var fx = _qualityButtons[i].GetComponent<MenuButtonFx>();
@@ -1579,11 +1552,7 @@ namespace PauseMenu
             int count = QualitySettings.names.Length;
             if (count <= 0) return;
 
-            int targetIndex = Mathf.Clamp(
-                Mathf.RoundToInt((index / 2f) * (count - 1)),
-                0,
-                count - 1);
-            QualitySettings.SetQualityLevel(targetIndex, true);
+            QualitySettings.SetQualityLevel(Mathf.Clamp(index, 0, count - 1), true);
         }
 
         private void PulseMobileVibration()
