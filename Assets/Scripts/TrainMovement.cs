@@ -67,6 +67,13 @@ public class TrainMovement : MonoBehaviour
 
     public int CarsCount => cars.Count;
 
+    /// <summary>
+    /// Латч прибытия в конец цепочки маркеров при движении вперёд.
+    /// Устанавливается только в AdvanceForward (не при движении назад/въезде в стартовое депо)
+    /// и сбрасывается при инициализации нового экземпляра поезда.
+    /// </summary>
+    public bool ReachedForwardTerminal { get; private set; }
+
     void Start()
     {
         // Сохраняем порядок, заданный вручную в Inspector, но обязательно
@@ -271,6 +278,7 @@ public class TrainMovement : MonoBehaviour
 
     bool SnapToMarkers()
     {
+        ReachedForwardTerminal = false;
         var all = FindObjectsByType<TrainTrackMarker>(FindObjectsSortMode.None);
         if (all.Length == 0)
         {
@@ -396,6 +404,7 @@ public class TrainMovement : MonoBehaviour
         {
             if (nextMarker == null)
             {
+                ReachedForwardTerminal = true;
                 if (verboseLogging)
                     Debug.Log("[TrainMovement] AdvanceForward: nextMarker == null — упор/конец пути, TriggerShake().");
                 TriggerShake();
@@ -419,6 +428,7 @@ public class TrainMovement : MonoBehaviour
                 if (nextMarker == null)
                 {
                     progress = 1f;
+                    ReachedForwardTerminal = true;
                     TriggerShake();
                     return;
                 }
